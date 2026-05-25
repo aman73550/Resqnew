@@ -14,13 +14,26 @@
       "backgroundColor": "#0D0D0D"
     },
     "ios": {
-      "supportsTablet": false
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "ResQ needs your location to send accurate emergency alerts and receive nearby alerts as a volunteer.",
+        "NSLocationWhenInUseUsageDescription": "ResQ needs your location to send accurate emergency alerts.",
+        "NSLocationAlwaysUsageDescription": "ResQ needs your background location to alert you about nearby emergencies as a volunteer."
+      }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/icon.png",
         "backgroundColor": "#0D0D0D"
-      }
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "VIBRATE",
+        "RECEIVE_BOOT_COMPLETED",
+        "POST_NOTIFICATIONS"
+      ]
     },
     "web": {
       "favicon": "./assets/images/icon.png"
@@ -33,7 +46,26 @@
         }
       ],
       "expo-font",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/icon.png",
+          "color": "#FF2D2D",
+          "sounds": [],
+          "androidMode": "default",
+          "androidCollapsedTitle": "ResQ Emergency"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "ResQ needs your location to send accurate emergency alerts and receive nearby alerts as a volunteer.",
+          "locationWhenInUsePermission": "ResQ needs your location to send accurate emergency alerts.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -6,16 +6,21 @@ import {
   useFonts,
 } from "@expo-google-fonts/inter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Stack } from "expo-router";
+import { router, Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import * as SystemUI from "expo-system-ui";
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppProvider } from "@/context/AppContext";
+import {
+  addNotificationResponseListener,
+  removeNotificationSubscription,
+} from "@/services/notificationService";
+import type { NotificationResponse } from "expo-notifications";
 
 SplashScreen.preventAutoHideAsync();
 void SystemUI.setBackgroundColorAsync("#0D0D0D");
@@ -23,6 +28,36 @@ void SystemUI.setBackgroundColorAsync("#0D0D0D");
 const queryClient = new QueryClient();
 
 function RootLayoutNav() {
+  const responseListenerRef = useRef<import("expo-notifications").Subscription | null>(null);
+
+  useEffect(() => {
+    void addNotificationResponseListener((response: NotificationResponse) => {
+      const data = response.notification.request.content.data as Record<string, unknown>;
+      if (data.type === "emergency_alert") {
+        router.push({
+          pathname: "/emergency-detail",
+          params: {
+            eventId: String(data.eventId ?? ""),
+            lat: String(data.lat ?? "0"),
+            lng: String(data.lng ?? "0"),
+            type: String(data.emergencyType ?? "Unknown"),
+            description: String(
+              data.description ?? "Emergency alert reported nearby. Please help if safe.",
+            ),
+            timestamp: String(data.timestamp ?? Date.now()),
+            distance: String(data.distance ?? "0"),
+          },
+        });
+      }
+    }).then((sub) => {
+      responseListenerRef.current = sub;
+    });
+
+    return () => {
+      void removeNotificationSubscription(responseListenerRef.current);
+    };
+  }, []);
+
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -32,6 +67,10 @@ function RootLayoutNav() {
       />
       <Stack.Screen
         name="donate"
+        options={{ headerShown: false, presentation: "card" }}
+      />
+      <Stack.Screen
+        name="emergency-detail"
         options={{ headerShown: false, presentation: "card" }}
       />
     </Stack>

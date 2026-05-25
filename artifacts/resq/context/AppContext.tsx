@@ -1,5 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+
+import type { NearbyEmergency } from "@/services/volunteerService";
 
 export interface EmergencyEvent {
   id: string;
@@ -14,10 +16,12 @@ export interface EmergencyEvent {
 
 interface AppContextType {
   emergencyHistory: EmergencyEvent[];
-  addEmergencyEvent: (event: EmergencyEvent) => Promise<void>;
-  cancelEmergencyEvent: (id: string) => Promise<void>;
+  setEmergencyHistory: (events: EmergencyEvent[]) => void;
+  refreshHistory: () => Promise<void>;
   isVolunteerActive: boolean;
   setVolunteerActive: (active: boolean) => Promise<void>;
+  pendingAlert: NearbyEmergency | null;
+  setPendingAlert: (alert: NearbyEmergency | null) => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -26,8 +30,9 @@ const HISTORY_KEY = "@resq_emergency_history";
 const VOLUNTEER_KEY = "@resq_volunteer_active";
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [emergencyHistory, setEmergencyHistory] = useState<EmergencyEvent[]>([]);
+  const [emergencyHistory, setEmergencyHistoryState] = useState<EmergencyEvent[]>([]);
   const [isVolunteerActive, setIsVolunteerActiveState] = useState(false);
+  const [pendingAlert, setPendingAlert] = useState<NearbyEmergency | null>(null);
 
   useEffect(() => {
     void loadData();
@@ -39,44 +44,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         AsyncStorage.getItem(HISTORY_KEY),
         AsyncStorage.getItem(VOLUNTEER_KEY),
       ]);
-      if (historyStr) setEmergencyHistory(JSON.parse(historyStr) as EmergencyEvent[]);
+      if (historyStr) setEmergencyHistoryState(JSON.parse(historyStr) as EmergencyEvent[]);
       if (volunteerStr) setIsVolunteerActiveState(JSON.parse(volunteerStr) as boolean);
     } catch {}
   };
 
-  const addEmergencyEvent = async (event: EmergencyEvent) => {
-    const updated = [event, ...emergencyHistory];
-    setEmergencyHistory(updated);
+  const refreshHistory = useCallback(async () => {
     try {
-      await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(updated));
+      const str = await AsyncStorage.getItem(HISTORY_KEY);
+      if (str) setEmergencyHistoryState(JSON.parse(str) as EmergencyEvent[]);
     } catch {}
-  };
+  }, []);
 
-  const cancelEmergencyEvent = async (id: string) => {
-    const updated = emergencyHistory.map((e) =>
-      e.id === id ? { ...e, status: "cancelled" as const } : e,
-    );
-    setEmergencyHistory(updated);
-    try {
-      await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(updated));
-    } catch {}
-  };
+  const setEmergencyHistory = useCallback((events: EmergencyEvent[]) => {
+    setEmergencyHistoryState(events);
+  }, []);
 
-  const setVolunteerActive = async (active: boolean) => {
+  const setVolunteerActive = useCallback(async (active: boolean) => {
     setIsVolunteerActiveState(active);
     try {
       await AsyncStorage.setItem(VOLUNTEER_KEY, JSON.stringify(active));
     } catch {}
-  };
+  }, []);
 
   return (
     <AppContext.Provider
       value={{
         emergencyHistory,
-        addEmergencyEvent,
-        cancelEmergencyEvent,
+        setEmergencyHistory,
+        refreshHistory,
         isVolunteerActive,
         setVolunteerActive,
+        pendingAlert,
+        setPendingAlert,
       }}
     >
       {children}

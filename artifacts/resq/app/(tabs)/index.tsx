@@ -1,11 +1,13 @@
 import * as Haptics from "expo-haptics";
 import * as Location from "expo-location";
 import { Tabs, router } from "expo-router";
-import { MaterialIcons } from "@expo/vector-icons";
-import React, { useCallback, useRef, useState } from "react";
+import { MaterialIcons, Feather } from "@expo/vector-icons";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -28,6 +30,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useApp, type EmergencyEvent } from "@/context/AppContext";
 import { useColors } from "@/hooks/useColors";
+import {
+  cancelEmergencyEvent,
+  createEmergencyEvent,
+  updateEmergencyDescription,
+} from "@/services/emergencyService";
+import {
+  canTriggerSOS,
+  recordSOSCancel,
+  recordSOSTrigger,
+  COOLDOWN_DURATION_MS,
+} from "@/services/trustService";
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -37,26 +50,140 @@ const RADIUS = SVG_SIZE / 2 - STROKE_WIDTH - 4;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 const INNER_SIZE = 164;
 const HOLD_DURATION = 3000;
-const COOLDOWN_MS = 60000;
-const CANCEL_WINDOW_MS = 5000;
+const CANCEL_WINDOW_SECS = 5;
 
-type SOSState = "idle" | "holding" | "triggered";
+type SOSState = "loading" | "idle" | "holding" | "triggered" | "blocked";
+
+const VOICE_QUESTIONS = [
+  {
+    id: "real",
+    text: "Kya sach me emergency hua hai?",
+    sub: "Was this a real emergency?",
+    options: [
+      { label: "Yes, real emergency", value: "yes" },
+      { label: "It was a mistake", value: "mistake" },
+    ],
+  },
+  {
+    id: "type",
+    text: "Emergency kis type ki hai?",
+    sub: "Type of emergency?",
+    options: [
+      { label: "Road Accident", value: "road_accident" },
+      { label: "Medical", value: "medical" },
+      { label: "Fire", value: "fire" },
+      { label: "Other", value: "other" },
+    ],
+  },
+  {
+    id: "injured",
+    text: "Kitne log injured dikh rahe hain?",
+    sub: "People visually injured?",
+    options: [
+      { label: "Unsure", value: "unsure" },
+      { label: "1–2 people", value: "1-2" },
+      { label: "3+ people", value: "3+" },
+    ],
+  },
+] as const;
+
+function buildDescription(
+  real: string,
+  type: string,
+  injured: string,
+): { desc: string; typeName: string } {
+  if (real === "mistake") {
+    return {
+      desc: "Alert triggered by mistake. Please disregard.",
+      typeName: "Unknown",
+    };
+  }
+  const typeNames: Record<string, string> = {
+    road_accident: "Road Accident",
+    medical: "Medical Emergency",
+    fire: "Fire",
+    other: "Emergency",
+  };
+  const typeName = typeNames[type] ?? "Emergency";
+  const injuredText =
+    injured === "unsure"
+      ? ""
+      : injured === "1-2"
+        ? " Reporter says 1–2 people may be injured."
+        : " Reporter says 3 or more people may be injured.";
+  return {
+    desc: `${typeName} reported near your location.${injuredText} Please help only if safe. Location attached.`,
+    typeName,
+  };
+}
 
 export default function EmergencyScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { addEmergencyEvent, cancelEmergencyEvent } = useApp();
+  const { refreshHistory } = useApp();
 
-  const [sosState, setSosState] = useState<SOSState>("idle");
-  const [currentEvent, setCurrentEvent] = useState<EmergencyEvent | null>(null);
+  const [sosState, setSosState] = useState<SOSState>("loading");
+  const [blockMessage, setBlockMessage] = useState<string | null>(null);
   const [cooldownUntil, setCooldownUntil] = useState(0);
-  const [cancelTimeLeft, setCancelTimeLeft] = useState(CANCEL_WINDOW_MS / 1000);
+  const [cooldownRemaining, setCooldownRemaining] = useState(0);
+  const [currentEvent, setCurrentEvent] = useState<EmergencyEvent | null>(null);
+  const [cancelTimeLeft, setCancelTimeLeft] = useState(CANCEL_WINDOW_SECS);
+  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [networkWarning, setNetworkWarning] = useState(false);
+  const [showVoiceVerify, setShowVoiceVerify] = useState(false);
+  const [voiceStep, setVoiceStep] = useState(0);
+  const [voiceAnswers, setVoiceAnswers] = useState<Record<string, string>>({});
 
   const progress = useSharedValue(0);
   const buttonScale = useSharedValue(1);
   const glowOpacity = useSharedValue(0);
   const cancelTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const cooldownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    void initTrustState();
+  }, []);
+
+  const initTrustState = async () => {
+    const result = await canTriggerSOS();
+    if (!result.allowed) {
+      if (result.cooldownUntil) {
+        setCooldownUntil(result.cooldownUntil);
+        startCooldownTick(result.cooldownUntil);
+      }
+      setBlockMessage(result.reason ?? null);
+      setSosState(result.cooldownUntil ? "idle" : "blocked");
+    } else {
+      setSosState("idle");
+    }
+  };
+
+  const startCooldownTick = useCallback((until: number) => {
+    if (cooldownTimerRef.current) clearInterval(cooldownTimerRef.current);
+    cooldownTimerRef.current = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      setCooldownRemaining(remaining);
+      if (remaining === 0) {
+        if (cooldownTimerRef.current) clearInterval(cooldownTimerRef.current);
+        setCooldownUntil(0);
+        setBlockMessage(null);
+        setSosState("idle");
+      }
+    }, 500);
+  }, []);
+
+  const glowPulse = useCallback(() => {
+    glowOpacity.value = withRepeat(
+      withSequence(withTiming(0.45, { duration: 900 }), withTiming(0.1, { duration: 900 })),
+      -1,
+      true,
+    );
+  }, [glowOpacity]);
+
+  const glowOff = useCallback(() => {
+    cancelAnimation(glowOpacity);
+    glowOpacity.value = withTiming(0, { duration: 300 });
+  }, [glowOpacity]);
 
   const animatedCircleProps = useAnimatedProps(() => ({
     strokeDashoffset: CIRCUMFERENCE * (1 - progress.value),
@@ -66,31 +193,16 @@ export default function EmergencyScreen() {
     transform: [{ scale: buttonScale.value }],
   }));
 
-  const glowStyle = useAnimatedStyle(() => ({
-    opacity: glowOpacity.value,
-  }));
-
-  const startGlowPulse = useCallback(() => {
-    glowOpacity.value = withRepeat(
-      withSequence(
-        withTiming(0.45, { duration: 900 }),
-        withTiming(0.1, { duration: 900 }),
-      ),
-      -1,
-      true,
-    );
-  }, [glowOpacity]);
-
-  const stopGlow = useCallback(() => {
-    cancelAnimation(glowOpacity);
-    glowOpacity.value = withTiming(0, { duration: 300 });
-  }, [glowOpacity]);
+  const glowStyle = useAnimatedStyle(() => ({ opacity: glowOpacity.value }));
 
   const triggerEmergency = useCallback(async () => {
     buttonScale.value = withSpring(1);
     if (Platform.OS !== "web") {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
+
+    setGpsError(null);
+    setNetworkWarning(false);
 
     let lat: number | null = null;
     let lng: number | null = null;
@@ -105,8 +217,12 @@ export default function EmergencyScreen() {
         lat = loc.coords.latitude;
         lng = loc.coords.longitude;
         locationText = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      } else {
+        setGpsError("Location permission denied. Alert sent without GPS.");
       }
-    } catch {}
+    } catch {
+      setGpsError("Could not get GPS. Turn on Location in Settings.");
+    }
 
     const event: EmergencyEvent = {
       id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
@@ -120,26 +236,37 @@ export default function EmergencyScreen() {
         "Emergency alert reported near your location. Someone may need urgent help. Please check only if it is safe. Location attached.",
     };
 
-    await addEmergencyEvent(event);
+    const { savedToCloud } = await createEmergencyEvent(event);
+    if (!savedToCloud && !isFirebaseNotConfigured()) {
+      setNetworkWarning(true);
+    }
+
+    await recordSOSTrigger();
+    void refreshHistory();
+
     setCurrentEvent(event);
     setSosState("triggered");
 
-    const until = Date.now() + COOLDOWN_MS;
+    const until = Date.now() + COOLDOWN_DURATION_MS;
     setCooldownUntil(until);
+    glowPulse();
 
-    startGlowPulse();
-
-    let timeLeft = CANCEL_WINDOW_MS / 1000;
-    setCancelTimeLeft(timeLeft);
+    let tl = CANCEL_WINDOW_SECS;
+    setCancelTimeLeft(tl);
     if (cancelTimerRef.current) clearInterval(cancelTimerRef.current);
     cancelTimerRef.current = setInterval(() => {
-      timeLeft -= 1;
-      setCancelTimeLeft(timeLeft);
-      if (timeLeft <= 0 && cancelTimerRef.current) {
+      tl -= 1;
+      setCancelTimeLeft(tl);
+      if (tl <= 0 && cancelTimerRef.current) {
         clearInterval(cancelTimerRef.current);
+        setShowVoiceVerify(true);
       }
     }, 1000);
-  }, [addEmergencyEvent, buttonScale, startGlowPulse]);
+  }, [buttonScale, glowPulse, refreshHistory]);
+
+  function isFirebaseNotConfigured() {
+    return !process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID;
+  }
 
   const handlePressIn = useCallback(() => {
     if (sosState !== "idle" || Date.now() < cooldownUntil) return;
@@ -149,15 +276,9 @@ export default function EmergencyScreen() {
     }
     buttonScale.value = withSpring(0.94, { damping: 20 });
     glowOpacity.value = withTiming(0.2, { duration: 200 });
-    progress.value = withTiming(
-      1,
-      { duration: HOLD_DURATION, easing: Easing.linear },
-      (finished) => {
-        if (finished) {
-          runOnJS(triggerEmergency)();
-        }
-      },
-    );
+    progress.value = withTiming(1, { duration: HOLD_DURATION, easing: Easing.linear }, (fin) => {
+      if (fin) runOnJS(triggerEmergency)();
+    });
   }, [sosState, cooldownUntil, buttonScale, glowOpacity, progress, triggerEmergency]);
 
   const handlePressOut = useCallback(() => {
@@ -171,30 +292,48 @@ export default function EmergencyScreen() {
 
   const handleCancel = useCallback(async () => {
     if (cancelTimerRef.current) clearInterval(cancelTimerRef.current);
-    if (cooldownTimerRef.current) clearInterval(cooldownTimerRef.current);
-    stopGlow();
+    glowOff();
     if (currentEvent) {
       await cancelEmergencyEvent(currentEvent.id);
+      await recordSOSCancel();
+      void refreshHistory();
     }
     setSosState("idle");
     setCurrentEvent(null);
     setCooldownUntil(0);
+    setGpsError(null);
+    setNetworkWarning(false);
     progress.value = withTiming(0, { duration: 300 });
-  }, [cancelEmergencyEvent, currentEvent, progress, stopGlow]);
+  }, [cancelEmergencyEvent, currentEvent, glowOff, progress, refreshHistory]);
 
   const handleReset = useCallback(() => {
-    if (cancelTimerRef.current) clearInterval(cancelTimerRef.current);
-    stopGlow();
+    glowOff();
     setSosState("idle");
     setCurrentEvent(null);
+    setGpsError(null);
+    setNetworkWarning(false);
     progress.value = withTiming(0, { duration: 300 });
-  }, [progress, stopGlow]);
+    startCooldownTick(cooldownUntil);
+  }, [glowOff, progress, cooldownUntil, startCooldownTick]);
 
-  const isCooldown = Date.now() < cooldownUntil;
-  const isDisabled = sosState === "triggered" || isCooldown;
-  const cooldownRemaining = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+  const handleVoiceComplete = useCallback(
+    async (answers: Record<string, string>) => {
+      setShowVoiceVerify(false);
+      if (currentEvent) {
+        const { desc, typeName } = buildDescription(
+          answers.real ?? "yes",
+          answers.type ?? "other",
+          answers.injured ?? "unsure",
+        );
+        await updateEmergencyDescription(currentEvent.id, desc, typeName);
+        void refreshHistory();
+      }
+    },
+    [currentEvent, refreshHistory],
+  );
 
-  const topPad = Platform.OS === "web" ? 67 + insets.top : insets.top;
+  const isCooldown = Date.now() < cooldownUntil && sosState !== "triggered";
+  const isDisabled = sosState === "triggered" || sosState === "blocked" || isCooldown;
   const bottomPad = Platform.OS === "web" ? 34 : 0;
 
   return (
@@ -216,7 +355,10 @@ export default function EmergencyScreen() {
         }}
       />
 
-      <View style={[styles.content, { paddingBottom: bottomPad }]}>
+      <ScrollView
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomPad + 16 }]}
+        scrollEnabled={false}
+      >
         {sosState === "triggered" && (
           <View style={styles.statusBlock}>
             <View style={styles.statusRow}>
@@ -226,7 +368,7 @@ export default function EmergencyScreen() {
               </Text>
             </View>
             <Text style={[styles.statusSub, { color: colors.mutedForeground }]}>
-              Finding nearby active volunteers...
+              Nearby active volunteers notified
             </Text>
             {currentEvent && (
               <View style={styles.locationRow}>
@@ -239,15 +381,41 @@ export default function EmergencyScreen() {
           </View>
         )}
 
+        {sosState === "blocked" && blockMessage && (
+          <View
+            style={[styles.blockedCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
+            <MaterialIcons name="block" size={16} color={colors.mutedForeground} />
+            <Text style={[styles.blockedText, { color: colors.mutedForeground }]}>
+              {blockMessage}
+            </Text>
+          </View>
+        )}
+
+        {gpsError && (
+          <View
+            style={[styles.errorCard, { backgroundColor: "#1A0A00", borderColor: "#F59E0B" }]}
+          >
+            <MaterialIcons name="location-off" size={15} color="#F59E0B" />
+            <Text style={[styles.errorCardText, { color: "#F59E0B" }]}>{gpsError}</Text>
+          </View>
+        )}
+
+        {networkWarning && (
+          <View
+            style={[styles.errorCard, { backgroundColor: "#0A1A0A", borderColor: "#3B82F6" }]}
+          >
+            <MaterialIcons name="wifi-off" size={15} color="#3B82F6" />
+            <Text style={[styles.errorCardText, { color: "#3B82F6" }]}>
+              Alert saved locally. Will sync when online.
+            </Text>
+          </View>
+        )}
+
         <View style={styles.sosWrapper}>
           <Animated.View
-            style={[
-              styles.glowCircle,
-              { backgroundColor: colors.primary },
-              glowStyle,
-            ]}
+            style={[styles.glowCircle, { backgroundColor: colors.primary }, glowStyle]}
           />
-
           <Svg
             width={SVG_SIZE}
             height={SVG_SIZE}
@@ -275,13 +443,8 @@ export default function EmergencyScreen() {
               transform={`rotate(-90, ${SVG_SIZE / 2}, ${SVG_SIZE / 2})`}
             />
           </Svg>
-
           <View style={styles.buttonLayer}>
-            <Pressable
-              onPressIn={handlePressIn}
-              onPressOut={handlePressOut}
-              disabled={isDisabled}
-            >
+            <Pressable onPressIn={handlePressIn} onPressOut={handlePressOut} disabled={isDisabled}>
               <Animated.View
                 style={[
                   styles.sosButton,
@@ -298,13 +461,15 @@ export default function EmergencyScreen() {
               >
                 {sosState === "triggered" ? (
                   <MaterialIcons name="check" size={52} color="#FFFFFF" />
-                ) : isCooldown ? (
+                ) : sosState === "blocked" || isCooldown ? (
                   <>
                     <Text style={styles.cooldownNum}>{cooldownRemaining}s</Text>
                     <Text style={[styles.cooldownLabel, { color: colors.mutedForeground }]}>
-                      cooldown
+                      {sosState === "blocked" ? "blocked" : "cooldown"}
                     </Text>
                   </>
+                ) : sosState === "loading" ? (
+                  <MaterialIcons name="hourglass-empty" size={40} color={colors.mutedForeground} />
                 ) : (
                   <Text style={styles.sosText}>SOS</Text>
                 )}
@@ -319,14 +484,7 @@ export default function EmergencyScreen() {
           </Text>
         )}
         {sosState === "holding" && (
-          <Text style={[styles.holdHint, { color: colors.foreground }]}>
-            Keep holding...
-          </Text>
-        )}
-        {isCooldown && sosState !== "triggered" && (
-          <Text style={[styles.holdHint, { color: colors.mutedForeground }]}>
-            Alert sent. Cooldown active.
-          </Text>
+          <Text style={[styles.holdHint, { color: colors.foreground }]}>Keep holding...</Text>
         )}
 
         {sosState === "triggered" && cancelTimeLeft > 0 && (
@@ -335,10 +493,11 @@ export default function EmergencyScreen() {
             onPress={handleCancel}
           >
             <Text style={[styles.cancelText, { color: colors.primary }]}>
-              Cancel ({cancelTimeLeft}s)
+              Cancel accidental alert ({cancelTimeLeft}s)
             </Text>
           </TouchableOpacity>
         )}
+
         {sosState === "triggered" && cancelTimeLeft <= 0 && (
           <TouchableOpacity
             style={[styles.resetBtn, { borderColor: colors.border }]}
@@ -349,7 +508,7 @@ export default function EmergencyScreen() {
             </Text>
           </TouchableOpacity>
         )}
-      </View>
+      </ScrollView>
 
       <Text
         style={[
@@ -357,50 +516,180 @@ export default function EmergencyScreen() {
           { color: colors.mutedForeground, paddingBottom: Math.max(bottomPad + 12, 20) },
         ]}
       >
-        Use SOS only for real emergencies.
+        Fake or spam emergency alerts may stop real help from reaching people.
       </Text>
+
+      <VoiceVerifyModal
+        visible={showVoiceVerify}
+        onComplete={handleVoiceComplete}
+        onSkip={() => setShowVoiceVerify(false)}
+        step={voiceStep}
+        setStep={setVoiceStep}
+        answers={voiceAnswers}
+        setAnswers={setVoiceAnswers}
+      />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
+function VoiceVerifyModal({
+  visible,
+  onComplete,
+  onSkip,
+  step,
+  setStep,
+  answers,
+  setAnswers,
+}: {
+  visible: boolean;
+  onComplete: (answers: Record<string, string>) => void;
+  onSkip: () => void;
+  step: number;
+  setStep: (s: number) => void;
+  answers: Record<string, string>;
+  setAnswers: (a: Record<string, string>) => void;
+}) {
+  const colors = useColors();
+  const q = VOICE_QUESTIONS[step];
+
+  const handleAnswer = (value: string) => {
+    const updated = { ...answers, [q.id]: value };
+    setAnswers(updated);
+    if (value === "mistake") {
+      onComplete(updated);
+      setStep(0);
+      setAnswers({});
+      return;
+    }
+    if (step < VOICE_QUESTIONS.length - 1) {
+      setStep(step + 1);
+    } else {
+      onComplete(updated);
+      setStep(0);
+      setAnswers({});
+    }
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="slide">
+      <View style={voiceStyles.overlay}>
+        <View style={[voiceStyles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={voiceStyles.topRow}>
+            <View style={voiceStyles.dots}>
+              {VOICE_QUESTIONS.map((_, i) => (
+                <View
+                  key={i}
+                  style={[
+                    voiceStyles.dot,
+                    { backgroundColor: i <= step ? colors.primary : colors.border },
+                  ]}
+                />
+              ))}
+            </View>
+            <TouchableOpacity onPress={onSkip}>
+              <Text style={[voiceStyles.skipText, { color: colors.mutedForeground }]}>Skip</Text>
+            </TouchableOpacity>
+          </View>
+
+          <Text style={[voiceStyles.subTitle, { color: colors.mutedForeground }]}>
+            Alert is sent. Help us understand better.
+          </Text>
+
+          <Text style={[voiceStyles.questionHindi, { color: colors.foreground }]}>{q.text}</Text>
+          <Text style={[voiceStyles.questionEn, { color: colors.mutedForeground }]}>{q.sub}</Text>
+
+          <View style={voiceStyles.options}>
+            {q.options.map((opt) => (
+              <TouchableOpacity
+                key={opt.value}
+                style={[voiceStyles.optionBtn, { borderColor: colors.border, backgroundColor: colors.background }]}
+                onPress={() => handleAnswer(opt.value)}
+              >
+                <Text style={[voiceStyles.optionText, { color: colors.foreground }]}>{opt.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const voiceStyles = StyleSheet.create({
+  overlay: {
     flex: 1,
+    justifyContent: "flex-end",
+    backgroundColor: "rgba(0,0,0,0.6)",
   },
-  content: {
+  sheet: {
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    padding: 24,
+    paddingBottom: 40,
+    gap: 16,
+  },
+  topRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  dots: { flexDirection: "row", gap: 6 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  skipText: { fontSize: 14, fontFamily: "Inter_500Medium" },
+  subTitle: { fontSize: 13, fontFamily: "Inter_400Regular" },
+  questionHindi: { fontSize: 17, fontFamily: "Inter_600SemiBold", lineHeight: 26 },
+  questionEn: { fontSize: 14, fontFamily: "Inter_400Regular", marginTop: -8 },
+  options: { gap: 10, marginTop: 4 },
+  optionBtn: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    alignItems: "center",
+  },
+  optionText: { fontSize: 15, fontFamily: "Inter_500Medium" },
+});
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  scrollContent: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 24,
+    paddingHorizontal: 20,
+    gap: 0,
   },
-  statusBlock: {
-    alignItems: "center",
-    marginBottom: 36,
-    gap: 6,
-  },
-  statusRow: {
+  statusBlock: { alignItems: "center", marginBottom: 28, gap: 6 },
+  statusRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  statusTitle: { fontSize: 16, fontFamily: "Inter_600SemiBold" },
+  statusSub: { fontSize: 13, fontFamily: "Inter_400Regular" },
+  locationRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
+  locationText: { fontSize: 12, fontFamily: "Inter_400Regular" },
+  blockedCard: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 20,
+    maxWidth: 320,
   },
-  statusTitle: {
-    fontSize: 16,
-    fontFamily: "Inter_600SemiBold",
-  },
-  statusSub: {
-    fontSize: 13,
-    fontFamily: "Inter_400Regular",
-  },
-  locationRow: {
+  blockedText: { fontSize: 13, fontFamily: "Inter_400Regular", flex: 1, lineHeight: 19 },
+  errorCard: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginTop: 2,
+    alignItems: "flex-start",
+    gap: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 12,
+    marginBottom: 16,
+    maxWidth: 320,
+    width: "100%",
   },
-  locationText: {
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-  },
+  errorCardText: { fontSize: 13, fontFamily: "Inter_400Regular", flex: 1, lineHeight: 19 },
   sosWrapper: {
     width: SVG_SIZE,
     height: SVG_SIZE,
@@ -429,58 +718,31 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderWidth: 2,
   },
-  sosText: {
-    fontSize: 42,
-    fontFamily: "Inter_700Bold",
-    color: "#FFFFFF",
-    letterSpacing: 5,
-  },
-  cooldownNum: {
-    fontSize: 38,
-    fontFamily: "Inter_700Bold",
-    color: "#FFFFFF",
-  },
-  cooldownLabel: {
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-    marginTop: -4,
-  },
-  holdHint: {
-    marginTop: 28,
-    fontSize: 13,
-    fontFamily: "Inter_400Regular",
-    textAlign: "center",
-  },
+  sosText: { fontSize: 42, fontFamily: "Inter_700Bold", color: "#FFFFFF", letterSpacing: 5 },
+  cooldownNum: { fontSize: 38, fontFamily: "Inter_700Bold", color: "#FFFFFF" },
+  cooldownLabel: { fontSize: 12, fontFamily: "Inter_400Regular", marginTop: -4 },
+  holdHint: { marginTop: 28, fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "center" },
   cancelBtn: {
     marginTop: 28,
-    paddingHorizontal: 28,
-    paddingVertical: 11,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
     borderRadius: 24,
     borderWidth: 1,
   },
-  cancelText: {
-    fontSize: 14,
-    fontFamily: "Inter_500Medium",
-  },
+  cancelText: { fontSize: 14, fontFamily: "Inter_500Medium" },
   resetBtn: {
     marginTop: 28,
-    paddingHorizontal: 28,
-    paddingVertical: 11,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
     borderRadius: 24,
     borderWidth: 1,
   },
-  resetText: {
-    fontSize: 14,
-    fontFamily: "Inter_500Medium",
-  },
-  menuBtn: {
-    padding: 8,
-    marginRight: 8,
-  },
+  resetText: { fontSize: 14, fontFamily: "Inter_500Medium" },
+  menuBtn: { padding: 8, marginRight: 8 },
   disclaimer: {
     textAlign: "center",
     fontSize: 12,
     fontFamily: "Inter_400Regular",
-    paddingHorizontal: 24,
+    paddingHorizontal: 20,
   },
 });
