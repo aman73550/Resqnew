@@ -1,0 +1,8 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "iiIaBsn1ZJe8U-57-UXXA"
+uri = "file://artifacts/resq/assets/images/icon.png"
+type = "image"
+title = "resq app icon"

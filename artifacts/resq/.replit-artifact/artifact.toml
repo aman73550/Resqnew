@@ -1,0 +1,27 @@
+kind = "mobile"
+previewPath = "/"
+title = "ResQ"
+version = "1.0.0"
+id = "artifacts/resq"
+router = "expo-domain"
+
+[[integratedSkills]]
+name = "expo"
+version = "1.0.0"
+
+[[services]]
+ensurePreviewReachable = "/status"
+name = "expo"
+paths = [ "/" ]
+localPort = 25444
+
+[services.development]
+run = "pnpm --filter @workspace/resq run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/resq", "run", "build" ]
+run = [ "pnpm", "--filter", "@workspace/resq", "run", "serve" ]
+
+[services.env]
+PORT = "25444"
+BASE_PATH = "/"

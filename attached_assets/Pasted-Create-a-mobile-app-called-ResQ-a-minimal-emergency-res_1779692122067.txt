@@ -1,0 +1,358 @@
+Create a mobile app called “ResQ” — a minimal emergency response app.
+
+Core concept:
+The app has only two main tabs: Emergency and Volunteer. The app must be extremely clean, fast, and simple. No clutter, no social feed, no chat, no profile complexity.
+
+Design style:
+Use Material Design / flat design.
+Dark theme preferred.
+Bottom navigation must be fixed/frozen.
+Only two bottom navigation items:
+1. Emergency
+2. Volunteer
+
+Use large touch-friendly buttons, clean spacing, rounded corners, minimal text, and strong emergency colors.
+
+--------------------------------------------------
+APP STRUCTURE
+--------------------------------------------------
+
+BOTTOM NAVIGATION:
+- Fixed at bottom.
+- Two buttons only:
+  1. Emergency
+  2. Volunteer
+- Labels must always be visible.
+- Emergency icon can be warning/SOS.
+- Volunteer icon can be shield/hand/help.
+
+--------------------------------------------------
+TAB 1: EMERGENCY
+--------------------------------------------------
+
+Main screen:
+- Center of screen should have one big circular SOS button.
+- Text inside button: “SOS”
+- Under button small caption:
+  “Hold for 3 seconds to send emergency alert”
+
+Button behavior:
+- User must long press / hold for 3 seconds.
+- Show circular progress animation while holding.
+- Add vibration feedback.
+- If user releases before 3 seconds, cancel.
+- After 3 seconds, emergency alert is triggered.
+
+After trigger:
+- Show status:
+  “Emergency alert sent”
+  “Finding nearby active volunteers…”
+- Capture GPS location.
+- Capture timestamp.
+- Store emergency event in database.
+- Send notification to nearby active volunteers within selected radius.
+
+Three-dot menu on Emergency tab:
+- Top-right 3-dot menu.
+- Menu item:
+  “Emergency History”
+
+Emergency History screen:
+Show list of previous emergency triggers.
+Each item:
+- Date and time
+- Location text or coordinates
+- Status: Sent / Failed / Cancelled
+Keep this screen minimal.
+
+Emergency alert logic:
+When SOS is triggered:
+1. Get current GPS location.
+2. Create emergency event.
+3. Generate emergency draft message.
+4. Find active volunteers nearby.
+5. Send loud emergency notification to volunteers.
+
+Default emergency draft:
+“Emergency alert reported near your location. Someone may need urgent help. Please check only if it is safe. Location attached.”
+
+Optional voice verification after alert:
+After SOS is triggered, show a voice assistant screen.
+Important: Alert should already be sent first. Voice should not delay alert.
+Voice bot asks short questions:
+1. “Kya sach me emergency ya accident hua hai?”
+2. “Emergency kis type ki hai? Road accident, medical, fire, ya other?”
+3. “Kitne log injured dikh rahe hain?”
+
+User can answer by voice.
+Convert voice to text.
+Update emergency draft according to answers.
+
+Example generated draft:
+“Possible road accident reported 700 meters away. Reporter says 2 people may be injured. Please help only if safe. Location attached.”
+
+Voice verification should be optional.
+If user skips, emergency alert still remains active.
+
+--------------------------------------------------
+TAB 2: VOLUNTEER
+--------------------------------------------------
+
+Volunteer screen:
+At top:
+- Big ON/OFF switch.
+- Caption below switch.
+
+If OFF:
+Show:
+“Volunteer mode is off. Turn it on to receive nearby emergency alerts.”
+
+If ON:
+Show:
+“Volunteer mode is active. You may receive loud alerts for nearby emergencies.”
+
+Volunteer ON behavior:
+- Ask for required permissions:
+  - Location permission
+  - Background location permission
+  - Notification permission
+- Register user as active volunteer.
+- Store current location periodically or update location smartly.
+- User becomes eligible to receive nearby emergency alerts.
+
+Volunteer OFF behavior:
+- Stop receiving emergency alerts.
+- Stop background location updates.
+- Show emotional message:
+  “Volunteer mode turned off. You may miss nearby alerts where someone could need immediate help.”
+
+Do not add Accept or Reject buttons for volunteers.
+Volunteers already choose availability using ON/OFF.
+When alert comes, they decide themselves whether to go or not.
+
+Three-dot menu on Volunteer tab:
+- Top-right 3-dot menu.
+- Menu item:
+  “Donate to Run”
+
+Donation screen:
+Title:
+“Support the Mission”
+
+Text:
+“This app runs to help people in emergency situations. You can donate any amount to keep this service running.”
+
+Donation options:
+- ₹10
+- ₹50
+- ₹100
+- ₹500
+- Custom amount
+
+Keep donation optional.
+No forced payment.
+No ads.
+
+--------------------------------------------------
+VOLUNTEER ALERT NOTIFICATION
+--------------------------------------------------
+
+When emergency happens nearby:
+Send push notification to all active volunteers in radius.
+
+Notification must have:
+Title:
+“Emergency nearby”
+
+Body:
+“Someone may need urgent help near you. Tap to view location.”
+
+Notification behavior:
+- Loud emergency sound.
+- Vibration.
+- High priority notification.
+- Full-screen alert if allowed by OS.
+- Open emergency detail screen when tapped.
+
+Emergency detail screen for volunteer:
+Show:
+- Emergency type if available
+- Distance from volunteer
+- Time since reported
+- Map preview
+- Big button:
+  “Open Location in Maps”
+
+No Accept button.
+No Reject button.
+
+Map button:
+- Open Google Maps navigation to emergency location.
+- If integrated map is available, show route inside app.
+
+Safety note:
+Show small text:
+“Help only if it is safe. Do not put yourself in danger.”
+
+--------------------------------------------------
+RADIUS LOGIC
+--------------------------------------------------
+
+Initial radius:
+- 500 meters
+
+If no active volunteers nearby:
+- Expand to 1 km
+- Then 2 km
+- Maximum MVP radius: 2 km
+
+Only users with Volunteer Mode ON should receive alerts.
+
+--------------------------------------------------
+SPAM PROTECTION
+--------------------------------------------------
+
+Use hidden anti-spam logic without cluttering UI.
+
+Rules:
+1. SOS requires 3-second hold.
+2. Allow cancel within 5 seconds after sending.
+3. One device cannot trigger repeated alerts too quickly.
+4. Add cooldown after SOS.
+5. Track device trust score.
+6. Detect fake GPS / mock location if possible.
+7. If same area gets multiple reports, increase confidence.
+8. Optional voice verification improves confidence.
+
+Do not show complicated spam warnings.
+Only show simple text:
+“Use SOS only for real emergencies.”
+
+--------------------------------------------------
+PRIVACY
+--------------------------------------------------
+
+Reporter identity should not be shown to volunteers.
+Volunteers should only see:
+- emergency location
+- emergency type
+- basic generated message
+- time
+- map route
+
+Do not show reporter name or phone number.
+
+Volunteer exact location should not be shown publicly.
+
+--------------------------------------------------
+PERMISSIONS
+--------------------------------------------------
+
+Required:
+- Location
+- Background location for volunteers
+- Notification
+- Microphone only if voice verification is enabled
+- Vibration
+
+Permissions should be requested only when needed.
+
+--------------------------------------------------
+BACKEND REQUIREMENTS
+--------------------------------------------------
+
+Use Firebase or similar backend.
+
+Needed collections/tables:
+
+Users:
+- userId
+- deviceId
+- phoneNumber optional
+- isVolunteerActive
+- lastKnownLocation
+- lastActiveTime
+- trustScore
+- createdAt
+
+EmergencyEvents:
+- eventId
+- reporterId anonymous/internal
+- location
+- timestamp
+- status
+- emergencyType
+- description
+- confidenceScore
+- notifiedVolunteerIds
+- radiusUsed
+
+VolunteerAlerts:
+- alertId
+- eventId
+- volunteerId
+- sentAt
+- openedAt optional
+
+Donations:
+- donationId
+- userId optional
+- amount
+- timestamp
+- paymentStatus
+
+--------------------------------------------------
+TECH STACK SUGGESTION
+--------------------------------------------------
+
+Frontend:
+Flutter or React Native
+
+Backend:
+Firebase
+
+Database:
+Firestore
+
+Notifications:
+Firebase Cloud Messaging
+
+Maps:
+Google Maps API
+
+Voice:
+Speech-to-text API
+
+Payments:
+Razorpay or UPI integration
+
+--------------------------------------------------
+IMPORTANT UX RULES
+--------------------------------------------------
+
+1. App must open fast.
+2. Emergency button must be visible instantly.
+3. No signup required for basic SOS.
+4. Volunteer mode may require verification later, but MVP can keep it simple.
+5. No social features.
+6. No feed.
+7. No comments.
+8. No unnecessary profile system.
+9. No ads.
+10. No confusing options.
+
+--------------------------------------------------
+FINAL APP FEEL
+--------------------------------------------------
+
+The app should feel like:
+A silent emergency network.
+
+User experience:
+Open app → Hold SOS → Alert sent.
+
+Volunteer experience:
+Turn ON volunteer mode → Get loud emergency alerts nearby → Open map → Help if safe.
+
+Main goal:
+“One Tap Can Save a Life.”
