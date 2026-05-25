@@ -2,7 +2,7 @@ import * as Haptics from "expo-haptics";
 import * as Location from "expo-location";
 import { Tabs, router } from "expo-router";
 import { MaterialIcons, Feather } from "@expo/vector-icons";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import Animated, {
@@ -30,17 +31,23 @@ import { startVolunteerListener, type NearbyEmergency } from "@/services/volunte
 import { formatDistance, formatTimeAgo } from "@/services/locationService";
 import { getDeviceId } from "@/services/deviceService";
 
+const TAB_BAR_HEIGHT_WEB = 84;
+
 function BigToggle({
   value,
   onToggle,
   loading,
+  size,
 }: {
   value: boolean;
   onToggle: () => void;
   loading: boolean;
+  size: number;
 }) {
   const scale = useSharedValue(1);
   const colors = useColors();
+  const iconSize = Math.round(size * 0.31);
+  const labelSize = Math.round(size * 0.115);
 
   const animStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -48,16 +55,22 @@ function BigToggle({
 
   const handlePress = () => {
     if (loading) return;
-    scale.value = withSequence(withSpring(0.88, { damping: 15 }), withSpring(1, { damping: 12 }));
+    scale.value = withSequence(
+      withSpring(0.88, { damping: 15 }),
+      withSpring(1, { damping: 12 }),
+    );
     onToggle();
   };
 
   return (
-    <Pressable onPress={handlePress} disabled={loading}>
+    <Pressable onPress={handlePress} disabled={loading} accessibilityRole="switch" accessibilityState={{ checked: value }}>
       <Animated.View
         style={[
           styles.toggleCircle,
           {
+            width: size,
+            height: size,
+            borderRadius: size / 2,
             backgroundColor: value ? "#15803D" : colors.card,
             borderColor: value ? "#16A34A" : colors.border,
           },
@@ -65,13 +78,16 @@ function BigToggle({
         ]}
       >
         {loading ? (
-          <MaterialIcons name="hourglass-empty" size={40} color={colors.mutedForeground} />
+          <MaterialIcons name="hourglass-empty" size={iconSize} color={colors.mutedForeground} />
         ) : value ? (
-          <Feather name="shield" size={44} color="#FFFFFF" />
+          <Feather name="shield" size={iconSize} color="#FFFFFF" />
         ) : (
-          <Feather name="shield-off" size={44} color={colors.mutedForeground} />
+          <Feather name="shield-off" size={iconSize} color={colors.mutedForeground} />
         )}
-        <Text style={[styles.toggleLabel, { color: value ? "#FFFFFF" : colors.mutedForeground }]}>
+        <Text
+          style={[styles.toggleLabel, { color: value ? "#FFFFFF" : colors.mutedForeground, fontSize: labelSize }]}
+          maxFontSizeMultiplier={1.1}
+        >
           {value ? "ON" : "OFF"}
         </Text>
       </Animated.View>
@@ -93,17 +109,21 @@ function PermRow({
   const colors = useColors();
   return (
     <View style={styles.permRow}>
-      <MaterialIcons
-        name={icon}
-        size={15}
-        color={granted ? "#22C55E" : colors.mutedForeground}
-      />
+      <MaterialIcons name={icon} size={15} color={granted ? "#22C55E" : colors.mutedForeground} />
       <View style={styles.permTextBlock}>
-        <Text style={[styles.permLabel, { color: granted ? "#22C55E" : colors.mutedForeground }]}>
+        <Text
+          style={[styles.permLabel, { color: granted ? "#22C55E" : colors.mutedForeground }]}
+          maxFontSizeMultiplier={1.2}
+        >
           {label}
         </Text>
         {info && !granted && (
-          <Text style={[styles.permInfo, { color: colors.mutedForeground }]}>{info}</Text>
+          <Text
+            style={[styles.permInfo, { color: colors.mutedForeground }]}
+            maxFontSizeMultiplier={1.2}
+          >
+            {info}
+          </Text>
         )}
       </View>
       <MaterialIcons
@@ -130,10 +150,16 @@ function AlertBanner({
       <View style={styles.alertBannerLeft}>
         <MaterialIcons name="warning" size={18} color={colors.primary} />
         <View style={styles.alertBannerText}>
-          <Text style={[styles.alertBannerTitle, { color: colors.primary }]}>
+          <Text
+            style={[styles.alertBannerTitle, { color: colors.primary }]}
+            maxFontSizeMultiplier={1.2}
+          >
             Emergency nearby
           </Text>
-          <Text style={[styles.alertBannerSub, { color: colors.mutedForeground }]}>
+          <Text
+            style={[styles.alertBannerSub, { color: colors.mutedForeground }]}
+            maxFontSizeMultiplier={1.2}
+          >
             {formatDistance(alert.distance)} away · {formatTimeAgo(alert.timestamp)}
           </Text>
         </View>
@@ -142,10 +168,11 @@ function AlertBanner({
         <TouchableOpacity
           style={[styles.viewBtn, { backgroundColor: colors.primary }]}
           onPress={onView}
+          accessibilityLabel="View emergency details"
         >
           <Text style={styles.viewBtnText}>View</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={onDismiss}>
+        <TouchableOpacity onPress={onDismiss} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
           <MaterialIcons name="close" size={20} color={colors.mutedForeground} />
         </TouchableOpacity>
       </View>
@@ -156,7 +183,10 @@ function AlertBanner({
 export default function VolunteerScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { width: screenW } = useWindowDimensions();
   const { isVolunteerActive, setVolunteerActive, pendingAlert, setPendingAlert } = useApp();
+
+  const toggleSize = useMemo(() => Math.min(Math.round(screenW * 0.37), 156), [screenW]);
 
   const [loading, setLoading] = useState(false);
   const [locationPermission] = Location.useForegroundPermissions();
@@ -168,7 +198,8 @@ export default function VolunteerScreen() {
   const [deviceId, setDeviceId] = useState("");
 
   const listenerUnsubRef = useRef<(() => void) | null>(null);
-  const bottomPad = Platform.OS === "web" ? 34 : 0;
+  const bottomPad = Platform.OS === "web" ? TAB_BAR_HEIGHT_WEB : insets.bottom;
+  const cardMaxWidth = Math.min(screenW - 32, 360);
 
   useEffect(() => {
     void checkInitialPermissions();
@@ -181,7 +212,7 @@ export default function VolunteerScreen() {
   };
 
   useEffect(() => {
-    if (isVolunteerActive && currentLocation) {
+    if (isVolunteerActive && currentLocation && deviceId) {
       listenerUnsubRef.current?.();
       listenerUnsubRef.current = startVolunteerListener(
         currentLocation.lat,
@@ -218,12 +249,8 @@ export default function VolunteerScreen() {
         return;
       }
 
-      const bgResult = await Location.requestBackgroundPermissionsAsync().catch(() => ({
-        status: "denied",
-      }));
-      if (bgResult.status !== "granted") {
-        setBgLocationDenied(true);
-      }
+      const bgResult = await Location.requestBackgroundPermissionsAsync().catch(() => ({ status: "denied" }));
+      if (bgResult.status !== "granted") setBgLocationDenied(true);
 
       const notifOk = await requestNotificationPermission();
       setNotifGranted(notifOk);
@@ -234,9 +261,7 @@ export default function VolunteerScreen() {
       }
 
       try {
-        const loc = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
         setCurrentLocation({ lat: loc.coords.latitude, lng: loc.coords.longitude });
       } catch {}
 
@@ -244,9 +269,7 @@ export default function VolunteerScreen() {
     }
 
     if (Platform.OS !== "web") {
-      void Haptics.impactAsync(
-        next ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light,
-      );
+      void Haptics.impactAsync(next ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light);
     }
 
     await setVolunteerActive(next);
@@ -269,7 +292,7 @@ export default function VolunteerScreen() {
   }, [pendingAlert]);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
       <Tabs.Screen
         options={{
           title: "Volunteer",
@@ -277,10 +300,7 @@ export default function VolunteerScreen() {
           headerTintColor: colors.foreground,
           headerShadowVisible: false,
           headerRight: () => (
-            <TouchableOpacity
-              style={styles.menuBtn}
-              onPress={() => router.push("/donate")}
-            >
+            <TouchableOpacity style={styles.menuBtn} onPress={() => router.push("/donate")}>
               <MaterialIcons name="more-vert" size={24} color={colors.mutedForeground} />
             </TouchableOpacity>
           ),
@@ -296,40 +316,54 @@ export default function VolunteerScreen() {
       )}
 
       <ScrollView
+        style={styles.scroll}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(bottomPad + 16, 32) },
+          { paddingBottom: Math.max(bottomPad + 24, 40) },
         ]}
+        showsVerticalScrollIndicator={false}
       >
-        <BigToggle value={isVolunteerActive} onToggle={handleToggle} loading={loading} />
+        <BigToggle
+          value={isVolunteerActive}
+          onToggle={handleToggle}
+          loading={loading}
+          size={toggleSize}
+        />
 
-        <Text style={[styles.stateTitle, { color: colors.foreground }]}>
-          {isVolunteerActive ? "Volunteer Mode Active" : "Volunteer Mode Off"}
-        </Text>
-
-        <Text style={[styles.stateDesc, { color: colors.mutedForeground }]}>
-          {isVolunteerActive
-            ? "You may receive loud alerts for nearby emergencies."
-            : "Turn it on to receive nearby emergency alerts."}
-        </Text>
+        <View style={styles.textBlock}>
+          <Text
+            style={[styles.stateTitle, { color: colors.foreground }]}
+            maxFontSizeMultiplier={1.3}
+          >
+            {isVolunteerActive ? "Volunteer Mode Active" : "Volunteer Mode Off"}
+          </Text>
+          <Text
+            style={[styles.stateDesc, { color: colors.mutedForeground, maxWidth: cardMaxWidth }]}
+            maxFontSizeMultiplier={1.2}
+          >
+            {isVolunteerActive
+              ? "You may receive loud alerts for nearby emergencies."
+              : "Turn it on to receive nearby emergency alerts."}
+          </Text>
+        </View>
 
         {locationDeniedError && (
           <View
-            style={[styles.errorBox, { backgroundColor: colors.card, borderColor: colors.primary }]}
+            style={[styles.errorBox, { backgroundColor: colors.card, borderColor: colors.primary, maxWidth: cardMaxWidth }]}
           >
             <MaterialIcons name="location-off" size={16} color={colors.primary} />
-            <Text style={[styles.errorText, { color: colors.foreground }]}>
-              Location permission is required to receive nearby alerts. Please enable it in Settings.
+            <Text style={[styles.errorText, { color: colors.foreground }]} maxFontSizeMultiplier={1.2}>
+              Location permission is required. Please enable it in Settings → Apps → ResQ → Permissions.
             </Text>
           </View>
         )}
 
         {notifDeniedError && (
           <View
-            style={[styles.errorBox, { backgroundColor: colors.card, borderColor: "#3B82F6" }]}
+            style={[styles.errorBox, { backgroundColor: colors.card, borderColor: "#3B82F6", maxWidth: cardMaxWidth }]}
           >
             <MaterialIcons name="notifications-off" size={16} color="#3B82F6" />
-            <Text style={[styles.errorText, { color: colors.foreground }]}>
+            <Text style={[styles.errorText, { color: colors.foreground }]} maxFontSizeMultiplier={1.2}>
               Notifications are required to receive emergency alerts. Please enable in Settings.
             </Text>
           </View>
@@ -337,13 +371,8 @@ export default function VolunteerScreen() {
 
         {isVolunteerActive && (
           <>
-            <View
-              style={[
-                styles.permCard,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[styles.permHeader, { color: colors.mutedForeground }]}>PERMISSIONS</Text>
+            <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, maxWidth: cardMaxWidth }]}>
+              <Text style={[styles.cardHeader, { color: colors.mutedForeground }]}>PERMISSIONS</Text>
               <PermRow
                 icon="location-on"
                 label="Location"
@@ -353,7 +382,7 @@ export default function VolunteerScreen() {
                 icon="location-searching"
                 label="Background Location"
                 granted={!bgLocationDenied}
-                info="Needed for alerts when app is in background"
+                info="Needed to detect nearby alerts when app is in background"
               />
               <PermRow
                 icon="notifications"
@@ -365,34 +394,33 @@ export default function VolunteerScreen() {
             <View
               style={[
                 styles.batteryCard,
-                { backgroundColor: colors.card, borderColor: "#F59E0B" },
+                { backgroundColor: colors.card, borderColor: "#F59E0B", maxWidth: cardMaxWidth },
               ]}
             >
               <MaterialIcons name="battery-saver" size={15} color="#F59E0B" />
-              <Text style={[styles.batteryText, { color: colors.mutedForeground }]}>
-                Please allow background activity for reliable Volunteer Mode. Go to{" "}
-                Settings → Battery → Unrestricted for this app.
+              <Text style={[styles.batteryText, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.2}>
+                For reliable alerts, allow background activity:{" "}
+                Settings → Battery → ResQ → Unrestricted.
               </Text>
             </View>
           </>
         )}
 
         {!isVolunteerActive && (
-          <Text style={[styles.quoteText, { color: colors.mutedForeground }]}>
-            "Every alert matters.{"\n"}Someone nearby may need you."
+          <Text
+            style={[styles.quoteText, { color: colors.mutedForeground, maxWidth: cardMaxWidth }]}
+            maxFontSizeMultiplier={1.2}
+          >
+            {'"Every alert matters.\nSomeone nearby may need you."'}
           </Text>
         )}
 
         <View
-          style={[
-            styles.infoCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
+          style={[styles.infoCard, { backgroundColor: colors.card, borderColor: colors.border, maxWidth: cardMaxWidth }]}
         >
           <MaterialIcons name="info-outline" size={15} color={colors.mutedForeground} />
-          <Text style={[styles.infoText, { color: colors.mutedForeground }]}>
+          <Text style={[styles.infoText, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.2}>
             When ON, you will receive alerts for emergencies within 2 km. Help only if it is safe.
-            Do not put yourself in danger.
           </Text>
         </View>
       </ScrollView>
@@ -401,7 +429,8 @@ export default function VolunteerScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
+  root: { flex: 1 },
+  menuBtn: { padding: 8, marginRight: 8 },
   alertBanner: {
     margin: 12,
     borderRadius: 12,
@@ -417,36 +446,28 @@ const styles = StyleSheet.create({
   alertBannerTitle: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
   alertBannerSub: { fontSize: 12, fontFamily: "Inter_400Regular" },
   alertBannerActions: { flexDirection: "row", alignItems: "center", gap: 10 },
-  viewBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
+  viewBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
   viewBtnText: { color: "#FFFFFF", fontSize: 13, fontFamily: "Inter_600SemiBold" },
+  scroll: { flex: 1 },
   scrollContent: {
     alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 20,
-    gap: 20,
-    minHeight: 400,
+    paddingHorizontal: 16,
     paddingTop: 32,
+    gap: 20,
   },
   toggleCircle: {
-    width: 140,
-    height: 140,
-    borderRadius: 70,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 2,
     gap: 4,
   },
-  toggleLabel: { fontSize: 16, fontFamily: "Inter_700Bold", letterSpacing: 2 },
+  toggleLabel: { fontFamily: "Inter_700Bold", letterSpacing: 2 },
+  textBlock: { alignItems: "center", gap: 8 },
   stateTitle: { fontSize: 20, fontFamily: "Inter_600SemiBold", textAlign: "center" },
   stateDesc: {
     fontSize: 14,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
-    maxWidth: 280,
     lineHeight: 22,
   },
   errorBox: {
@@ -454,25 +475,33 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 10,
     padding: 14,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
-    maxWidth: 320,
     width: "100%",
   },
   errorText: { fontSize: 13, fontFamily: "Inter_400Regular", flex: 1, lineHeight: 20 },
-  permCard: {
+  card: {
     width: "100%",
-    maxWidth: 320,
     borderRadius: 12,
     borderWidth: 1,
     padding: 16,
     gap: 12,
   },
-  permHeader: { fontSize: 11, fontFamily: "Inter_600SemiBold", letterSpacing: 1.5 },
+  cardHeader: { fontSize: 11, fontFamily: "Inter_600SemiBold", letterSpacing: 1.5 },
   permRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   permTextBlock: { flex: 1, gap: 2 },
   permLabel: { fontSize: 14, fontFamily: "Inter_400Regular" },
   permInfo: { fontSize: 12, fontFamily: "Inter_400Regular", lineHeight: 18 },
+  batteryCard: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    width: "100%",
+  },
+  batteryText: { fontSize: 12, fontFamily: "Inter_400Regular", flex: 1, lineHeight: 18 },
   quoteText: {
     fontSize: 14,
     fontFamily: "Inter_400Regular",
@@ -485,22 +514,9 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 10,
     padding: 14,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
-    maxWidth: 320,
     width: "100%",
   },
   infoText: { fontSize: 12, fontFamily: "Inter_400Regular", flex: 1, lineHeight: 18 },
-  menuBtn: { padding: 8, marginRight: 8 },
-  batteryCard: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    padding: 14,
-    borderRadius: 10,
-    borderWidth: 1,
-    maxWidth: 320,
-    width: "100%",
-  },
-  batteryText: { fontSize: 12, fontFamily: "Inter_400Regular", flex: 1, lineHeight: 18 },
 });
