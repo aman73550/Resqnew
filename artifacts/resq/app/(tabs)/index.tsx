@@ -41,6 +41,7 @@ import {
   recordSOSTrigger,
   COOLDOWN_DURATION_MS,
 } from "@/services/trustService";
+import { getDeviceId } from "@/services/deviceService";
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -133,6 +134,7 @@ export default function EmergencyScreen() {
   const [showVoiceVerify, setShowVoiceVerify] = useState(false);
   const [voiceStep, setVoiceStep] = useState(0);
   const [voiceAnswers, setVoiceAnswers] = useState<Record<string, string>>({});
+  const [deviceId, setDeviceId] = useState("");
 
   const progress = useSharedValue(0);
   const buttonScale = useSharedValue(1);
@@ -145,14 +147,16 @@ export default function EmergencyScreen() {
   }, []);
 
   const initTrustState = async () => {
-    const result = await canTriggerSOS();
-    if (!result.allowed) {
-      if (result.cooldownUntil) {
-        setCooldownUntil(result.cooldownUntil);
-        startCooldownTick(result.cooldownUntil);
+    const [result, id] = await Promise.all([canTriggerSOS(), getDeviceId()]);
+    setDeviceId(id);
+    const result2 = result;
+    if (!result2.allowed) {
+      if (result2.cooldownUntil) {
+        setCooldownUntil(result2.cooldownUntil);
+        startCooldownTick(result2.cooldownUntil);
       }
-      setBlockMessage(result.reason ?? null);
-      setSosState(result.cooldownUntil ? "idle" : "blocked");
+      setBlockMessage(result2.reason ?? null);
+      setSosState(result2.cooldownUntil ? "idle" : "blocked");
     } else {
       setSosState("idle");
     }
@@ -236,7 +240,7 @@ export default function EmergencyScreen() {
         "Emergency alert reported near your location. Someone may need urgent help. Please check only if it is safe. Location attached.",
     };
 
-    const { savedToCloud } = await createEmergencyEvent(event);
+    const { savedToCloud } = await createEmergencyEvent(event, deviceId);
     if (!savedToCloud && !isFirebaseNotConfigured()) {
       setNetworkWarning(true);
     }
@@ -407,7 +411,7 @@ export default function EmergencyScreen() {
           >
             <MaterialIcons name="wifi-off" size={15} color="#3B82F6" />
             <Text style={[styles.errorCardText, { color: "#3B82F6" }]}>
-              Alert saved locally. Will sync when online.
+              No internet connection. Alert saved locally. Sync will retry when online.
             </Text>
           </View>
         )}
@@ -479,9 +483,14 @@ export default function EmergencyScreen() {
         </View>
 
         {sosState === "idle" && !isCooldown && (
-          <Text style={[styles.holdHint, { color: colors.mutedForeground }]}>
-            Hold for 3 seconds to send emergency alert
-          </Text>
+          <>
+            <Text style={[styles.holdHint, { color: colors.mutedForeground }]}>
+              Hold for 3 seconds to send emergency alert
+            </Text>
+            <Text style={[styles.warningHint, { color: colors.mutedForeground }]}>
+              Use only for real emergencies.
+            </Text>
+          </>
         )}
         {sosState === "holding" && (
           <Text style={[styles.holdHint, { color: colors.foreground }]}>Keep holding...</Text>
@@ -722,6 +731,7 @@ const styles = StyleSheet.create({
   cooldownNum: { fontSize: 38, fontFamily: "Inter_700Bold", color: "#FFFFFF" },
   cooldownLabel: { fontSize: 12, fontFamily: "Inter_400Regular", marginTop: -4 },
   holdHint: { marginTop: 28, fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "center" },
+  warningHint: { marginTop: 6, fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "center", opacity: 0.6 },
   cancelBtn: {
     marginTop: 28,
     paddingHorizontal: 24,

@@ -28,6 +28,7 @@ import {
 } from "@/services/notificationService";
 import { startVolunteerListener, type NearbyEmergency } from "@/services/volunteerService";
 import { formatDistance, formatTimeAgo } from "@/services/locationService";
+import { getDeviceId } from "@/services/deviceService";
 
 function BigToggle({
   value,
@@ -164,12 +165,14 @@ export default function VolunteerScreen() {
   const [locationDeniedError, setLocationDeniedError] = useState(false);
   const [notifDeniedError, setNotifDeniedError] = useState(false);
   const [currentLocation, setCurrentLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [deviceId, setDeviceId] = useState("");
 
   const listenerUnsubRef = useRef<(() => void) | null>(null);
   const bottomPad = Platform.OS === "web" ? 34 : 0;
 
   useEffect(() => {
     void checkInitialPermissions();
+    void getDeviceId().then(setDeviceId);
   }, []);
 
   const checkInitialPermissions = async () => {
@@ -183,6 +186,7 @@ export default function VolunteerScreen() {
       listenerUnsubRef.current = startVolunteerListener(
         currentLocation.lat,
         currentLocation.lng,
+        deviceId,
         (alert) => setPendingAlert(alert),
       );
     } else if (!isVolunteerActive) {
@@ -192,7 +196,7 @@ export default function VolunteerScreen() {
     return () => {
       listenerUnsubRef.current?.();
     };
-  }, [isVolunteerActive, currentLocation, setPendingAlert]);
+  }, [isVolunteerActive, currentLocation, deviceId, setPendingAlert]);
 
   const handleToggle = useCallback(async () => {
     const next = !isVolunteerActive;
@@ -332,30 +336,45 @@ export default function VolunteerScreen() {
         )}
 
         {isVolunteerActive && (
-          <View
-            style={[
-              styles.permCard,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <Text style={[styles.permHeader, { color: colors.mutedForeground }]}>PERMISSIONS</Text>
-            <PermRow
-              icon="location-on"
-              label="Location"
-              granted={locationPermission?.granted ?? false}
-            />
-            <PermRow
-              icon="location-searching"
-              label="Background Location"
-              granted={!bgLocationDenied}
-              info="Needed for alerts when app is in background"
-            />
-            <PermRow
-              icon="notifications"
-              label="Notifications"
-              granted={notifGranted}
-            />
-          </View>
+          <>
+            <View
+              style={[
+                styles.permCard,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.permHeader, { color: colors.mutedForeground }]}>PERMISSIONS</Text>
+              <PermRow
+                icon="location-on"
+                label="Location"
+                granted={locationPermission?.granted ?? false}
+              />
+              <PermRow
+                icon="location-searching"
+                label="Background Location"
+                granted={!bgLocationDenied}
+                info="Needed for alerts when app is in background"
+              />
+              <PermRow
+                icon="notifications"
+                label="Notifications"
+                granted={notifGranted}
+              />
+            </View>
+
+            <View
+              style={[
+                styles.batteryCard,
+                { backgroundColor: colors.card, borderColor: "#F59E0B" },
+              ]}
+            >
+              <MaterialIcons name="battery-saver" size={15} color="#F59E0B" />
+              <Text style={[styles.batteryText, { color: colors.mutedForeground }]}>
+                Please allow background activity for reliable Volunteer Mode. Go to{" "}
+                Settings → Battery → Unrestricted for this app.
+              </Text>
+            </View>
+          </>
         )}
 
         {!isVolunteerActive && (
@@ -473,4 +492,15 @@ const styles = StyleSheet.create({
   },
   infoText: { fontSize: 12, fontFamily: "Inter_400Regular", flex: 1, lineHeight: 18 },
   menuBtn: { padding: 8, marginRight: 8 },
+  batteryCard: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    padding: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    maxWidth: 320,
+    width: "100%",
+  },
+  batteryText: { fontSize: 12, fontFamily: "Inter_400Regular", flex: 1, lineHeight: 18 },
 });
