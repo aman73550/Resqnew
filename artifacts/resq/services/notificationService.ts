@@ -21,15 +21,17 @@ async function getNotifications() {
   return Notifications;
 }
 
+type PermResult = { granted?: boolean; status?: string };
+
 export async function requestNotificationPermission(): Promise<boolean> {
   if (Platform.OS === "web") return false;
   try {
     const N = await getNotifications();
     if (!N) return false;
-    const { status: existing } = await N.getPermissionsAsync();
-    if (existing === "granted") return true;
-    const { status } = await N.requestPermissionsAsync();
-    return status === "granted";
+    const existing = (await N.getPermissionsAsync()) as PermResult;
+    if (existing.granted || existing.status === "granted") return true;
+    const result = (await N.requestPermissionsAsync()) as PermResult;
+    return !!(result.granted || result.status === "granted");
   } catch {
     return false;
   }
@@ -42,8 +44,9 @@ export async function getNotificationPermissionStatus(): Promise<
   try {
     const N = await getNotifications();
     if (!N) return "undetermined";
-    const { status } = await N.getPermissionsAsync();
-    return status as "granted" | "denied" | "undetermined";
+    const result = (await N.getPermissionsAsync()) as PermResult;
+    if (result.granted || result.status === "granted") return "granted";
+    return "undetermined";
   } catch {
     return "undetermined";
   }
@@ -55,7 +58,7 @@ export interface EmergencyNotificationData {
   lng: number;
   distance: number;
   description: string;
-  type: string;
+  emergencyType: string;
   timestamp: number;
 }
 
@@ -70,7 +73,7 @@ export async function sendEmergencyAlert(data: EmergencyNotificationData): Promi
         body: "Someone may need urgent help near you. Tap to view location.",
         sound: true,
         priority: N.AndroidNotificationPriority?.MAX,
-        data: { type: "emergency_alert", ...data },
+        data: { notificationType: "emergency_alert", ...data },
       },
       trigger: null,
     });
@@ -94,7 +97,6 @@ export async function removeNotificationSubscription(
 ): Promise<void> {
   if (!sub) return;
   try {
-    const N = await getNotifications();
-    N?.removeNotificationSubscription(sub);
+    sub.remove();
   } catch {}
 }

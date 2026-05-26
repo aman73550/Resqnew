@@ -23,13 +23,13 @@ export async function createEmergencyEvent(
   const history: EmergencyEvent[] = existing ? (JSON.parse(existing) as EmergencyEvent[]) : [];
   await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify([event, ...history]));
 
-  if (isFirebaseConfigured && db && event.latitude && event.longitude) {
+  const firestore = db;
+  if (isFirebaseConfigured && firestore && event.latitude && event.longitude) {
     try {
-      await addDoc(collection(db, "emergencyEvents"), {
+      await addDoc(collection(firestore, "emergencyEvents"), {
         reporterDeviceId,
         anonymousReporterId: event.id.substring(0, 8),
         location: { latitude: event.latitude, longitude: event.longitude },
-        locationAccuracy: event.locationAccuracy ?? null,
         timestamp: event.timestamp,
         expiresAt: event.timestamp + EVENT_TTL_MS,
         status: "active",
@@ -60,19 +60,20 @@ export async function cancelEmergencyEvent(id: string): Promise<void> {
     );
   }
 
-  if (isFirebaseConfigured && db) {
+  const firestore = db;
+  if (isFirebaseConfigured && firestore) {
     try {
       const rid = id.substring(0, 8);
       const snap = await getDocs(
         query(
-          collection(db, "emergencyEvents"),
+          collection(firestore, "emergencyEvents"),
           where("anonymousReporterId", "==", rid),
           where("status", "==", "active"),
         ),
       );
       await Promise.all(
         snap.docs.map((d) =>
-          updateDoc(doc(db, "emergencyEvents", d.id), { status: "cancelled" }),
+          updateDoc(doc(firestore, "emergencyEvents", d.id), { status: "cancelled" }),
         ),
       );
     } catch {}
@@ -95,15 +96,16 @@ export async function updateEmergencyDescription(
     );
   }
 
-  if (isFirebaseConfigured && db) {
+  const firestore = db;
+  if (isFirebaseConfigured && firestore) {
     try {
       const rid = id.substring(0, 8);
       const snap = await getDocs(
-        query(collection(db, "emergencyEvents"), where("anonymousReporterId", "==", rid)),
+        query(collection(firestore, "emergencyEvents"), where("anonymousReporterId", "==", rid)),
       );
       await Promise.all(
         snap.docs.map((d) =>
-          updateDoc(doc(db, "emergencyEvents", d.id), {
+          updateDoc(doc(firestore, "emergencyEvents", d.id), {
             description,
             emergencyType: type,
             confidenceScore: 90,

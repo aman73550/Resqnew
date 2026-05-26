@@ -80,7 +80,7 @@ export function startVolunteerListener(
           lng: alert.lng,
           distance: alert.distance,
           description: alert.description,
-          type: alert.type,
+          emergencyType: alert.type,
           timestamp: alert.timestamp,
         };
 
