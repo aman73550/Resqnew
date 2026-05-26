@@ -57,6 +57,7 @@
   },
   "dependencies": {
     "expo-notifications": "^56.0.13",
-    "firebase": "^12.13.0"
+    "firebase": "^12.13.0",
+    "react-native-qrcode-svg": "^6.3.21"
   }
 }

@@ -4,6 +4,7 @@ import { Tabs, router } from "expo-router";
 import { MaterialIcons, Feather } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -145,22 +146,25 @@ function AlertBanner({
   onDismiss: () => void;
 }) {
   const colors = useColors();
+  const isCommunity = alert.isCommunityAlert;
   return (
     <View style={[styles.alertBanner, { backgroundColor: "#1A0000", borderColor: colors.primary }]}>
       <View style={styles.alertBannerLeft}>
-        <MaterialIcons name="warning" size={18} color={colors.primary} />
+        <MaterialIcons name={isCommunity ? "groups" : "warning"} size={18} color={colors.primary} />
         <View style={styles.alertBannerText}>
           <Text
             style={[styles.alertBannerTitle, { color: colors.primary }]}
             maxFontSizeMultiplier={1.2}
           >
-            Emergency nearby
+            {isCommunity ? "Community emergency" : "Emergency nearby"}
           </Text>
           <Text
             style={[styles.alertBannerSub, { color: colors.mutedForeground }]}
             maxFontSizeMultiplier={1.2}
           >
-            {formatDistance(alert.distance)} away · {formatTimeAgo(alert.timestamp)}
+            {isCommunity
+              ? "A community member may need help"
+              : `${formatDistance(alert.distance)} away · ${formatTimeAgo(alert.timestamp)}`}
           </Text>
         </View>
       </View>
@@ -184,7 +188,7 @@ export default function VolunteerScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { width: screenW } = useWindowDimensions();
-  const { isVolunteerActive, setVolunteerActive, pendingAlert, setPendingAlert } = useApp();
+  const { isVolunteerActive, setVolunteerActive, pendingAlert, setPendingAlert, userCommunityIds } = useApp();
 
   const toggleSize = useMemo(() => Math.min(Math.round(screenW * 0.37), 156), [screenW]);
 
@@ -196,6 +200,7 @@ export default function VolunteerScreen() {
   const [notifDeniedError, setNotifDeniedError] = useState(false);
   const [currentLocation, setCurrentLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [deviceId, setDeviceId] = useState("");
+  const [showMenu, setShowMenu] = useState(false);
 
   const listenerUnsubRef = useRef<(() => void) | null>(null);
   const bottomPad = Platform.OS === "web" ? TAB_BAR_HEIGHT_WEB : insets.bottom;
@@ -218,6 +223,7 @@ export default function VolunteerScreen() {
         currentLocation.lat,
         currentLocation.lng,
         deviceId,
+        userCommunityIds,
         (alert) => setPendingAlert(alert),
       );
     } else if (!isVolunteerActive) {
@@ -227,7 +233,7 @@ export default function VolunteerScreen() {
     return () => {
       listenerUnsubRef.current?.();
     };
-  }, [isVolunteerActive, currentLocation, deviceId, setPendingAlert]);
+  }, [isVolunteerActive, currentLocation, deviceId, userCommunityIds, setPendingAlert]);
 
   const handleToggle = useCallback(async () => {
     const next = !isVolunteerActive;
@@ -300,12 +306,46 @@ export default function VolunteerScreen() {
           headerTintColor: colors.foreground,
           headerShadowVisible: false,
           headerRight: () => (
-            <TouchableOpacity style={styles.menuBtn} onPress={() => router.push("/donate")}>
+            <TouchableOpacity style={styles.menuBtn} onPress={() => setShowMenu(true)}>
               <MaterialIcons name="more-vert" size={24} color={colors.mutedForeground} />
             </TouchableOpacity>
           ),
         }}
       />
+
+      {/* Dropdown Menu Modal */}
+      <Modal
+        visible={showMenu}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowMenu(false)}
+      >
+        <Pressable style={styles.menuOverlay} onPress={() => setShowMenu(false)}>
+          <View style={[styles.menuDropdown, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => {
+                setShowMenu(false);
+                router.push("/communities");
+              }}
+            >
+              <MaterialIcons name="groups" size={18} color={colors.foreground} />
+              <Text style={[styles.menuItemText, { color: colors.foreground }]}>My Communities</Text>
+            </TouchableOpacity>
+            <View style={[styles.menuDivider, { backgroundColor: colors.border }]} />
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => {
+                setShowMenu(false);
+                router.push("/donate");
+              }}
+            >
+              <MaterialIcons name="volunteer-activism" size={18} color={colors.foreground} />
+              <Text style={[styles.menuItemText, { color: colors.foreground }]}>Donate to ResQ</Text>
+            </TouchableOpacity>
+          </View>
+        </Pressable>
+      </Modal>
 
       {pendingAlert && (
         <AlertBanner
@@ -391,6 +431,15 @@ export default function VolunteerScreen() {
               />
             </View>
 
+            {userCommunityIds.length > 0 && (
+              <View style={[styles.communityCard, { backgroundColor: "#0D1A0A", borderColor: "#22C55E", maxWidth: cardMaxWidth }]}>
+                <MaterialIcons name="groups" size={15} color="#22C55E" />
+                <Text style={[styles.communityCardText, { color: "#22C55E" }]} maxFontSizeMultiplier={1.1}>
+                  Community alerts active for {userCommunityIds.length} communit{userCommunityIds.length !== 1 ? "ies" : "y"}
+                </Text>
+              </View>
+            )}
+
             <View
               style={[
                 styles.batteryCard,
@@ -431,6 +480,33 @@ export default function VolunteerScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   menuBtn: { padding: 8, marginRight: 8 },
+  menuOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.3)",
+    alignItems: "flex-end",
+    paddingTop: Platform.OS === "ios" ? 100 : 56,
+    paddingRight: 8,
+  },
+  menuDropdown: {
+    borderRadius: 12,
+    borderWidth: 1,
+    minWidth: 200,
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  menuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+  },
+  menuItemText: { fontSize: 15, fontFamily: "Inter_500Medium" },
+  menuDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 12 },
   alertBanner: {
     margin: 12,
     borderRadius: 12,
@@ -492,6 +568,16 @@ const styles = StyleSheet.create({
   permTextBlock: { flex: 1, gap: 2 },
   permLabel: { fontSize: 14, fontFamily: "Inter_400Regular" },
   permInfo: { fontSize: 12, fontFamily: "Inter_400Regular", lineHeight: 18 },
+  communityCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    width: "100%",
+  },
+  communityCardText: { fontSize: 13, fontFamily: "Inter_500Medium", flex: 1 },
   batteryCard: {
     flexDirection: "row",
     alignItems: "flex-start",

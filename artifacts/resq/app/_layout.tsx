@@ -73,6 +73,22 @@ function RootLayoutNav() {
         name="emergency-detail"
         options={{ headerShown: false, presentation: "card" }}
       />
+      <Stack.Screen
+        name="communities/index"
+        options={{ headerShown: false, presentation: "card" }}
+      />
+      <Stack.Screen
+        name="communities/create"
+        options={{ headerShown: false, presentation: "card" }}
+      />
+      <Stack.Screen
+        name="communities/[id]"
+        options={{ headerShown: false, presentation: "card" }}
+      />
+      <Stack.Screen
+        name="communities/join"
+        options={{ headerShown: false, presentation: "card" }}
+      />
     </Stack>
   );
 }

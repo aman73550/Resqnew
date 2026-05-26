@@ -44,6 +44,11 @@ import {
   COOLDOWN_DURATION_MS,
 } from "@/services/trustService";
 import { getDeviceId } from "@/services/deviceService";
+import {
+  getUserCommunities,
+  sendCommunityAlerts,
+  type UserCommunity,
+} from "@/services/communityService";
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -105,6 +110,127 @@ function buildDescription(real: string, type: string, injured: string) {
   };
 }
 
+// ── Community Notify Section ──────────────────────────────────────────────────
+
+function CommunityNotifSection({
+  communities,
+  selectedIds,
+  onToggle,
+  onSend,
+  sending,
+  colors,
+}: {
+  communities: UserCommunity[];
+  selectedIds: Set<string>;
+  onToggle: (id: string) => void;
+  onSend: () => void;
+  sending: boolean;
+  colors: ReturnType<typeof useColors>;
+}) {
+  return (
+    <View style={[commStyles.card, { backgroundColor: "#0A0F1A", borderColor: "#3B82F6" }]}>
+      <View style={commStyles.header}>
+        <MaterialIcons name="groups" size={16} color="#3B82F6" />
+        <Text style={commStyles.headerText}>Notify your communities?</Text>
+        <Text style={[commStyles.optionalBadge, { color: colors.mutedForeground }]}>optional</Text>
+      </View>
+      <Text style={[commStyles.sub, { color: colors.mutedForeground }]}>
+        Send alert to approved members of selected communities.
+      </Text>
+
+      {communities.map((uc) => {
+        const id = uc.community.communityId;
+        const selected = selectedIds.has(id);
+        return (
+          <TouchableOpacity
+            key={id}
+            style={[
+              commStyles.communityRow,
+              {
+                borderColor: selected ? "#3B82F6" : colors.border,
+                backgroundColor: selected ? "#0D1A2E" : colors.card,
+              },
+            ]}
+            onPress={() => onToggle(id)}
+            activeOpacity={0.75}
+          >
+            <View style={[commStyles.checkbox, { borderColor: selected ? "#3B82F6" : colors.border, backgroundColor: selected ? "#3B82F6" : "transparent" }]}>
+              {selected && <MaterialIcons name="check" size={12} color="#fff" />}
+            </View>
+            <Text style={[commStyles.communityName, { color: colors.foreground }]} numberOfLines={1} maxFontSizeMultiplier={1.1}>
+              {uc.community.name}
+            </Text>
+            <Text style={[commStyles.communityType, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.0}>
+              {uc.community.type}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+
+      <TouchableOpacity
+        style={[
+          commStyles.sendBtn,
+          {
+            backgroundColor: selectedIds.size > 0 ? "#1D4ED8" : colors.card,
+            borderColor: selectedIds.size > 0 ? "#3B82F6" : colors.border,
+          },
+        ]}
+        onPress={onSend}
+        disabled={sending || selectedIds.size === 0}
+      >
+        <MaterialIcons name="send" size={15} color={selectedIds.size > 0 ? "#fff" : colors.mutedForeground} />
+        <Text style={[commStyles.sendBtnText, { color: selectedIds.size > 0 ? "#fff" : colors.mutedForeground }]} maxFontSizeMultiplier={1.1}>
+          {sending ? "Sending..." : `Send to ${selectedIds.size > 0 ? selectedIds.size : ""} Communit${selectedIds.size !== 1 ? "ies" : "y"}`}
+        </Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const commStyles = StyleSheet.create({
+  card: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 14,
+    gap: 10,
+  },
+  header: { flexDirection: "row", alignItems: "center", gap: 8 },
+  headerText: { fontSize: 14, fontFamily: "Inter_600SemiBold", color: "#3B82F6", flex: 1 },
+  optionalBadge: { fontSize: 11, fontFamily: "Inter_400Regular" },
+  sub: { fontSize: 12, fontFamily: "Inter_400Regular", lineHeight: 18 },
+  communityRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  communityName: { flex: 1, fontSize: 13, fontFamily: "Inter_500Medium" },
+  communityType: { fontSize: 11, fontFamily: "Inter_400Regular" },
+  sendBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginTop: 2,
+  },
+  sendBtnText: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
+});
+
+// ── Main Screen ───────────────────────────────────────────────────────────────
+
 export default function EmergencyScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -135,6 +261,12 @@ export default function EmergencyScreen() {
   const [voiceStep, setVoiceStep] = useState(0);
   const [voiceAnswers, setVoiceAnswers] = useState<Record<string, string>>({});
   const [deviceId, setDeviceId] = useState("");
+
+  // ── Community notification state ───────────────────────────────────────────
+  const [myCommunities, setMyCommunities] = useState<UserCommunity[]>([]);
+  const [selectedCommunityIds, setSelectedCommunityIds] = useState<Set<string>>(new Set());
+  const [communityAlertSent, setCommunityAlertSent] = useState(false);
+  const [communityAlertSending, setCommunityAlertSending] = useState(false);
 
   const progress = useSharedValue(0);
   const buttonScale = useSharedValue(1);
@@ -202,6 +334,13 @@ export default function EmergencyScreen() {
   }));
   const glowStyle = useAnimatedStyle(() => ({ opacity: glowOpacity.value }));
 
+  const resetCommunityState = useCallback(() => {
+    setMyCommunities([]);
+    setSelectedCommunityIds(new Set());
+    setCommunityAlertSent(false);
+    setCommunityAlertSending(false);
+  }, []);
+
   const triggerEmergency = useCallback(async () => {
     buttonScale.value = withSpring(1);
     if (Platform.OS !== "web") {
@@ -209,6 +348,7 @@ export default function EmergencyScreen() {
     }
     setGpsError(null);
     setNetworkWarning(false);
+    resetCommunityState();
 
     let lat: number | null = null;
     let lng: number | null = null;
@@ -229,7 +369,7 @@ export default function EmergencyScreen() {
     }
 
     const event: EmergencyEvent = {
-      id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
+      id: Date.now().toString() + Math.random().toString(36).slice(2, 9),
       timestamp: Date.now(),
       latitude: lat,
       longitude: lng,
@@ -253,6 +393,11 @@ export default function EmergencyScreen() {
     setCooldownUntil(Date.now() + COOLDOWN_DURATION_MS);
     glowPulse();
 
+    // Load user's approved communities for optional community alert
+    void getUserCommunities(deviceId).then((all) => {
+      setMyCommunities(all.filter((uc) => uc.membership.status === "approved"));
+    });
+
     let tl = CANCEL_WINDOW_SECS;
     setCancelTimeLeft(tl);
     if (cancelTimerRef.current) clearInterval(cancelTimerRef.current);
@@ -264,7 +409,7 @@ export default function EmergencyScreen() {
         setShowVoiceVerify(true);
       }
     }, 1000);
-  }, [deviceId, buttonScale, glowPulse, refreshHistory]);
+  }, [deviceId, buttonScale, glowPulse, refreshHistory, resetCommunityState]);
 
   const handlePressIn = useCallback(() => {
     if (sosState !== "idle" || Date.now() < cooldownUntil) return;
@@ -299,8 +444,9 @@ export default function EmergencyScreen() {
     setCooldownUntil(0);
     setGpsError(null);
     setNetworkWarning(false);
+    resetCommunityState();
     progress.value = withTiming(0, { duration: 300 });
-  }, [currentEvent, glowOff, progress, refreshHistory]);
+  }, [currentEvent, glowOff, progress, refreshHistory, resetCommunityState]);
 
   const handleReset = useCallback(() => {
     glowOff();
@@ -308,9 +454,10 @@ export default function EmergencyScreen() {
     setCurrentEvent(null);
     setGpsError(null);
     setNetworkWarning(false);
+    resetCommunityState();
     progress.value = withTiming(0, { duration: 300 });
     startCooldownTick(cooldownUntil);
-  }, [glowOff, progress, cooldownUntil, startCooldownTick]);
+  }, [glowOff, progress, cooldownUntil, startCooldownTick, resetCommunityState]);
 
   const handleVoiceComplete = useCallback(
     async (answers: Record<string, string>) => {
@@ -326,11 +473,45 @@ export default function EmergencyScreen() {
     [currentEvent, refreshHistory],
   );
 
+  const handleSendCommunityAlerts = useCallback(async () => {
+    if (!currentEvent || selectedCommunityIds.size === 0) return;
+    setCommunityAlertSending(true);
+    const result = await sendCommunityAlerts(
+      currentEvent.id,
+      Array.from(selectedCommunityIds),
+      deviceId,
+      currentEvent.latitude ?? 0,
+      currentEvent.longitude ?? 0,
+      currentEvent.description,
+      currentEvent.type,
+      currentEvent.timestamp,
+    );
+    setCommunityAlertSending(false);
+    if (result.sent) {
+      setCommunityAlertSent(true);
+    }
+  }, [currentEvent, selectedCommunityIds, deviceId]);
+
+  const handleToggleCommunity = useCallback((id: string) => {
+    setSelectedCommunityIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
   const isCooldown = Date.now() < cooldownUntil && sosState !== "triggered";
   const isDisabled = sosState === "triggered" || sosState === "blocked" || isCooldown;
 
   const hasTopContent =
     sosState === "triggered" || sosState === "blocked" || !!gpsError || networkWarning;
+
+  const showCommunitySection =
+    sosState === "triggered" &&
+    cancelTimeLeft <= 0 &&
+    myCommunities.length > 0 &&
+    !communityAlertSent;
 
   return (
     <KeyboardAvoidingView
@@ -351,8 +532,12 @@ export default function EmergencyScreen() {
         }}
       />
 
-      {hasTopContent && (
-        <View style={[styles.topArea, { paddingHorizontal: Math.max(16, screenW * 0.04) }]}>
+      {(hasTopContent || showCommunitySection || communityAlertSent) && (
+        <ScrollView
+          style={styles.topScroll}
+          contentContainerStyle={[styles.topArea, { paddingHorizontal: Math.max(16, screenW * 0.04) }]}
+          showsVerticalScrollIndicator={false}
+        >
           {sosState === "triggered" && currentEvent && (
             <View style={[styles.statusCard, { backgroundColor: "#0D0000", borderColor: colors.primary }]}>
               <View style={styles.statusRow}>
@@ -370,6 +555,25 @@ export default function EmergencyScreen() {
               </View>
             </View>
           )}
+
+          {showCommunitySection && (
+            <CommunityNotifSection
+              communities={myCommunities}
+              selectedIds={selectedCommunityIds}
+              onToggle={handleToggleCommunity}
+              onSend={handleSendCommunityAlerts}
+              sending={communityAlertSending}
+              colors={colors}
+            />
+          )}
+
+          {sosState === "triggered" && cancelTimeLeft <= 0 && communityAlertSent && (
+            <View style={[styles.communityAlertSentBadge, { backgroundColor: "#052e16", borderColor: "#22C55E" }]}>
+              <MaterialIcons name="check-circle" size={14} color="#22C55E" />
+              <Text style={styles.communityAlertSentText}>Community members notified</Text>
+            </View>
+          )}
+
           {sosState === "blocked" && blockMessage && (
             <View style={[styles.infoChip, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <MaterialIcons name="block" size={14} color={colors.mutedForeground} />
@@ -390,7 +594,7 @@ export default function EmergencyScreen() {
               </Text>
             </View>
           )}
-        </View>
+        </ScrollView>
       )}
 
       <View style={styles.centerArea}>
@@ -635,19 +839,19 @@ const voiceStyles = StyleSheet.create({
     padding: 24,
     gap: 14,
   },
-  topRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   dots: { flexDirection: "row", gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   skipText: { fontSize: 14, fontFamily: "Inter_500Medium" },
-  subTitle: { fontSize: 13, fontFamily: "Inter_400Regular" },
-  questionHindi: { fontSize: 17, fontFamily: "Inter_600SemiBold", lineHeight: 26 },
-  questionEn: { fontSize: 14, fontFamily: "Inter_400Regular", marginTop: -6 },
-  options: { gap: 10, marginTop: 2 },
+  subTitle: { fontSize: 12, fontFamily: "Inter_400Regular" },
+  questionHindi: { fontSize: 18, fontFamily: "Inter_600SemiBold", lineHeight: 26 },
+  questionEn: { fontSize: 13, fontFamily: "Inter_400Regular" },
+  options: { gap: 10, marginTop: 6 },
   optionBtn: {
+    paddingVertical: 14,
+    paddingHorizontal: 18,
     borderRadius: 12,
     borderWidth: 1,
-    paddingVertical: 15,
-    paddingHorizontal: 16,
     alignItems: "center",
   },
   optionText: { fontSize: 15, fontFamily: "Inter_500Medium" },
@@ -656,11 +860,8 @@ const voiceStyles = StyleSheet.create({
 const styles = StyleSheet.create({
   root: { flex: 1 },
   menuBtn: { padding: 8, marginRight: 8 },
-  topArea: {
-    paddingTop: 10,
-    paddingBottom: 6,
-    gap: 8,
-  },
+  topScroll: { maxHeight: 300, flexShrink: 0 },
+  topArea: { gap: 10, paddingTop: 10, paddingBottom: 6 },
   statusCard: {
     borderRadius: 12,
     borderWidth: 1,
@@ -669,53 +870,73 @@ const styles = StyleSheet.create({
   },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   statusTitle: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
-  statusSub: { fontSize: 13, fontFamily: "Inter_400Regular", paddingLeft: 24 },
-  locationRow: { flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 24 },
-  locationText: { fontSize: 12, fontFamily: "Inter_400Regular", flex: 1 },
+  statusSub: { fontSize: 12, fontFamily: "Inter_400Regular" },
+  locationRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
+  locationText: { fontSize: 11, fontFamily: "Inter_400Regular", flex: 1 },
+  communityAlertSentBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  communityAlertSentText: { fontSize: 13, fontFamily: "Inter_500Medium", color: "#22C55E" },
   infoChip: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 8,
+    padding: 10,
     borderRadius: 10,
     borderWidth: 1,
-    padding: 12,
   },
-  infoChipText: { fontSize: 13, fontFamily: "Inter_400Regular", flex: 1, lineHeight: 19 },
+  infoChipText: { fontSize: 12, fontFamily: "Inter_400Regular", flex: 1, lineHeight: 18 },
   centerArea: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 0,
-    paddingHorizontal: 20,
+    gap: 20,
   },
-  sosWrapper: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  sosWrapper: { alignItems: "center", justifyContent: "center" },
   glowCircle: {
     position: "absolute",
+    opacity: 0,
   },
   buttonLayer: {
     position: "absolute",
     alignItems: "center",
     justifyContent: "center",
-    zIndex: 10,
   },
   sosButton: {
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 2,
-    gap: 2,
+    gap: 4,
   },
-  sosText: { fontFamily: "Inter_700Bold", color: "#FFFFFF", letterSpacing: 5 },
-  cooldownNum: { fontFamily: "Inter_700Bold", color: "#FFFFFF" },
-  cooldownLabel: { fontSize: 11, fontFamily: "Inter_400Regular", marginTop: -2 },
-  hintArea: { alignItems: "center", marginTop: 24, gap: 10, width: "100%" },
-  holdHint: { fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "center" },
-  warningHint: { fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "center", opacity: 0.6 },
-  cancelBtn: { paddingHorizontal: 24, paddingVertical: 13, borderRadius: 28, borderWidth: 1, minWidth: 240, alignItems: "center" },
+  sosText: { color: "#FFFFFF", fontFamily: "Inter_700Bold", letterSpacing: 4 },
+  cooldownNum: { color: "#FFFFFF", fontFamily: "Inter_700Bold" },
+  cooldownLabel: { fontSize: 11, fontFamily: "Inter_400Regular" },
+  hintArea: { alignItems: "center", gap: 8 },
+  holdHint: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center" },
+  warningHint: { fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "center" },
+  cancelBtn: {
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 24,
+    borderWidth: 1,
+  },
   cancelText: { fontSize: 14, fontFamily: "Inter_500Medium" },
-  resetBtn: { paddingHorizontal: 24, paddingVertical: 13, borderRadius: 28, borderWidth: 1, minWidth: 200, alignItems: "center" },
+  resetBtn: {
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 24,
+    borderWidth: 1,
+  },
   resetText: { fontSize: 14, fontFamily: "Inter_500Medium" },
-  disclaimer: { fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "center", opacity: 0.7 },
+  disclaimer: {
+    fontSize: 11,
+    fontFamily: "Inter_400Regular",
+    textAlign: "center",
+    lineHeight: 18,
+  },
 });
