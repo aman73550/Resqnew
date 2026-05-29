@@ -148,14 +148,14 @@ export default function EmergencyScreen() {
   } = useApp();
 
   const svgSize = useMemo(
-    () => Math.min(Math.round(screenW * 0.60), Math.round(screenH * 0.34), 280),
+    () => Math.min(Math.round(screenW * 0.78), Math.round(screenH * 0.42), 340),
     [screenW, screenH],
   );
-  const strokeW = useMemo(() => Math.max(10, Math.round(svgSize * 0.05)), [svgSize]);
+  const strokeW = useMemo(() => Math.max(12, Math.round(svgSize * 0.046)), [svgSize]);
   const circleR = useMemo(() => svgSize / 2 - strokeW - 4, [svgSize, strokeW]);
   const circumference = useMemo(() => 2 * Math.PI * circleR, [circleR]);
-  const innerSize = useMemo(() => Math.round(svgSize * 0.69), [svgSize]);
-  const sosTextSize = useMemo(() => Math.round(svgSize * 0.175), [svgSize]);
+  const innerSize = useMemo(() => Math.round(svgSize * 0.72), [svgSize]);
+  const sosTextSize = useMemo(() => Math.round(svgSize * 0.18), [svgSize]);
 
   const bottomNavH = Platform.OS === "web" ? 84 : insets.bottom;
 
@@ -498,9 +498,32 @@ export default function EmergencyScreen() {
           </View>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.menuBtn} onPress={() => setShowMenu(true)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-          <MaterialIcons name="more-vert" size={24} color={colors.mutedForeground} />
-        </TouchableOpacity>
+        <View style={styles.headerRight}>
+          <TouchableOpacity
+            style={[
+              styles.volHeaderPill,
+              {
+                backgroundColor: isVolunteerActive ? "#052e16" : colors.card,
+                borderColor: isVolunteerActive ? "#16A34A" : colors.border,
+              },
+            ]}
+            onPress={handleToggleVolunteer}
+            disabled={volToggleLoading}
+            activeOpacity={0.8}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: isVolunteerActive }}
+          >
+            <View style={[styles.volHeaderDot, { backgroundColor: volToggleLoading ? colors.mutedForeground : isVolunteerActive ? "#22C55E" : colors.border }]} />
+            <Feather name="shield" size={13} color={isVolunteerActive ? "#22C55E" : colors.mutedForeground} />
+            <Text style={[styles.volHeaderText, { color: isVolunteerActive ? "#22C55E" : colors.mutedForeground }]} maxFontSizeMultiplier={1.0}>
+              {volToggleLoading ? "…" : isVolunteerActive ? "ON" : "OFF"}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.menuBtn} onPress={() => setShowMenu(true)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <MaterialIcons name="more-vert" size={24} color={colors.mutedForeground} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* ── 3-Dot Menu Modal ───────────────────────────────────── */}
@@ -687,14 +710,6 @@ export default function EmergencyScreen() {
             )}
           </Animated.View>
 
-          {/* ── Corner Volunteer Toggle ── */}
-          <VolunteerToggle
-            active={isVolunteerActive}
-            loading={volToggleLoading}
-            onToggle={handleToggleVolunteer}
-            colors={colors}
-            sosSize={svgSize}
-          />
         </View>
 
         {sosState === "triggered" && cancelTimeLeft > 0 && (
@@ -709,60 +724,26 @@ export default function EmergencyScreen() {
         )}
       </View>
 
-      {/* ── Bottom hint ───────────────────────────────────────── */}
-      <View style={[styles.bottomHints, { paddingBottom: Math.max(bottomNavH + 12, 24) }]}>
+      {/* ── Bottom hints + sweet warning ─────────────────────── */}
+      <View style={[styles.bottomHints, { paddingBottom: Math.max(bottomNavH + 10, 20) }]}>
         {sosState === "idle" && !isCooldown && !blockMessage && (
           <Text style={[styles.hintText, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.2}>
-            Press and hold {HOLD_DURATION / 1000}s to trigger emergency alert
+            Dabaaye rakho {HOLD_DURATION / 1000}s — alert bheja jayega
           </Text>
         )}
         {isCooldown && (
           <Text style={[styles.hintText, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.2}>
-            Please wait before triggering another alert
+            Thoda ruko — agli alert bhejne se pehle wait karein
           </Text>
         )}
+        <View style={[styles.sweetWarn, { borderColor: colors.border, backgroundColor: colors.card }]}>
+          <Text style={styles.sweetIcon}>🙏</Text>
+          <Text style={[styles.sweetText, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.1}>
+            Sirf sacchi emergency mein use karein.{"\n"}Mazak ya test ke liye dabaana galat hai — isse kisi ki madad ruk sakti hai.
+          </Text>
+        </View>
       </View>
     </View>
-  );
-}
-
-// ── Volunteer Corner Toggle ────────────────────────────────────────────────────
-
-function VolunteerToggle({
-  active, loading, onToggle, colors, sosSize,
-}: {
-  active: boolean;
-  loading: boolean;
-  onToggle: () => void;
-  colors: ReturnType<typeof useColors>;
-  sosSize: number;
-}) {
-  const pillW = Math.max(108, Math.round(sosSize * 0.42));
-  const offset = Math.round(sosSize * 0.03);
-
-  return (
-    <TouchableOpacity
-      style={[
-        styles.volToggle,
-        {
-          bottom: offset,
-          right: -Math.round(pillW * 0.15),
-          width: pillW,
-          backgroundColor: active ? "#052e16" : colors.card,
-          borderColor: active ? "#16A34A" : colors.border,
-        },
-      ]}
-      onPress={onToggle}
-      disabled={loading}
-      activeOpacity={0.8}
-      accessibilityRole="switch"
-      accessibilityState={{ checked: active }}
-    >
-      <View style={[styles.volToggleDot, { backgroundColor: loading ? colors.mutedForeground : active ? "#22C55E" : colors.border }]} />
-      <Text style={[styles.volToggleText, { color: active ? "#22C55E" : colors.mutedForeground }]} maxFontSizeMultiplier={1.0}>
-        {loading ? "…" : active ? "Volunteer ON" : "Volunteer OFF"}
-      </Text>
-    </TouchableOpacity>
   );
 }
 
@@ -930,6 +911,14 @@ const styles = StyleSheet.create({
   headerName: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
   helperChip: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2, alignSelf: "flex-start" },
   helperChipText: { fontSize: 10, fontFamily: "Inter_600SemiBold" },
+  headerRight: { flexDirection: "row", alignItems: "center", gap: 8 },
+  volHeaderPill: {
+    flexDirection: "row", alignItems: "center", gap: 5,
+    paddingHorizontal: 10, paddingVertical: 7,
+    borderRadius: 20, borderWidth: 1.5,
+  },
+  volHeaderDot: { width: 6, height: 6, borderRadius: 3 },
+  volHeaderText: { fontSize: 12, fontFamily: "Inter_700Bold", letterSpacing: 0.5 },
   menuBtn: { padding: 6 },
   menuOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)" },
   menuDropdown: {
@@ -973,16 +962,17 @@ const styles = StyleSheet.create({
   },
   sosText: { fontFamily: "Inter_700Bold", letterSpacing: 4, color: "#FFFFFF" },
   holdHint: { fontFamily: "Inter_400Regular" },
-  volToggle: {
-    position: "absolute", flexDirection: "row", alignItems: "center", gap: 7,
-    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1.5, zIndex: 5,
-  },
-  volToggleDot: { width: 7, height: 7, borderRadius: 4 },
-  volToggleText: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
   cancelBtn: { borderRadius: 12, borderWidth: 1, paddingHorizontal: 28, paddingVertical: 12 },
   cancelBtnText: { fontSize: 14, fontFamily: "Inter_500Medium" },
-  bottomHints: { alignItems: "center", paddingHorizontal: 32 },
-  hintText: { fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "center", lineHeight: 20 },
+  bottomHints: { alignItems: "center", paddingHorizontal: 20, gap: 10 },
+  hintText: { fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "center", lineHeight: 20, marginBottom: 2 },
+  sweetWarn: {
+    flexDirection: "row", alignItems: "flex-start", gap: 10,
+    borderWidth: 1, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 14,
+    width: "100%",
+  },
+  sweetIcon: { fontSize: 18, lineHeight: 22 },
+  sweetText: { flex: 1, fontSize: 12, fontFamily: "Inter_400Regular", lineHeight: 19, fontStyle: "italic" },
   voiceSheet: { borderRadius: 16, borderWidth: 1, padding: 18, gap: 12 },
   voiceDots: { flexDirection: "row", gap: 6, alignItems: "center" },
   voiceDot: { height: 8, borderRadius: 4 },
