@@ -15,9 +15,17 @@ import { db, isFirebaseConfigured } from "./firebase";
 const HISTORY_KEY = "@resq_emergency_history";
 const EVENT_TTL_MS = 30 * 60 * 1000;
 
+export interface ReporterMeta {
+  reporterName?: string;
+  reporterType?: string;
+  reporterThumbUri?: string | null;
+  communityIds?: string[];
+}
+
 export async function createEmergencyEvent(
   event: EmergencyEvent,
   reporterDeviceId: string,
+  meta?: ReporterMeta,
 ): Promise<{ savedToCloud: boolean }> {
   const existing = await AsyncStorage.getItem(HISTORY_KEY);
   const history: EmergencyEvent[] = existing ? (JSON.parse(existing) as EmergencyEvent[]) : [];
@@ -38,6 +46,10 @@ export async function createEmergencyEvent(
         confidenceScore: 70,
         radiusUsed: 500,
         notifiedVolunteerIds: [],
+        ...(meta?.reporterName ? { reporterName: meta.reporterName } : {}),
+        ...(meta?.reporterType ? { reporterType: meta.reporterType } : {}),
+        ...(meta?.reporterThumbUri ? { reporterThumbUri: meta.reporterThumbUri } : {}),
+        ...(meta?.communityIds?.length ? { communityIds: meta.communityIds } : {}),
       });
       return { savedToCloud: true };
     } catch {
@@ -84,6 +96,7 @@ export async function updateEmergencyDescription(
   id: string,
   description: string,
   type: string,
+  meta?: ReporterMeta,
 ): Promise<void> {
   const existing = await AsyncStorage.getItem(HISTORY_KEY);
   if (existing) {
@@ -109,6 +122,8 @@ export async function updateEmergencyDescription(
             description,
             emergencyType: type,
             confidenceScore: 90,
+            ...(meta?.reporterName ? { reporterName: meta.reporterName } : {}),
+            ...(meta?.reporterType ? { reporterType: meta.reporterType } : {}),
           }),
         ),
       );

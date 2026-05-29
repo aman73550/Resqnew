@@ -1,13 +1,10 @@
 import * as Haptics from "expo-haptics";
-import * as Location from "expo-location";
 import { Tabs, router } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -49,6 +46,11 @@ import {
   sendCommunityAlerts,
   type UserCommunity,
 } from "@/services/communityService";
+import {
+  getHighAccuracyLocation,
+  reverseGeocode,
+} from "@/services/locationService";
+import type { UserProfile } from "@/services/profileService";
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -91,26 +93,40 @@ const VOICE_QUESTIONS = [
   },
 ] as const;
 
-function buildDescription(real: string, type: string, injured: string) {
-  if (real === "mistake") return { desc: "Alert triggered by mistake. Please disregard.", typeName: "Unknown" };
-  const names: Record<string, string> = {
+function buildDescription(
+  real: string,
+  type: string,
+  injured: string,
+  profile: UserProfile,
+  locationText: string,
+): { desc: string; typeName: string } {
+  if (real === "mistake") {
+    return { desc: "Alert triggered by mistake. Please disregard.", typeName: "Unknown" };
+  }
+  const typeNames: Record<string, string> = {
     road_accident: "Road Accident",
     medical: "Medical Emergency",
-    fire: "Fire",
+    fire: "Fire Emergency",
     other: "Emergency",
   };
-  const typeName = names[type] ?? "Emergency";
-  const injuredText =
-    injured === "unsure" ? "" :
-    injured === "1-2" ? " Reporter says 1–2 people may be injured." :
-    " Reporter says 3 or more people may be injured.";
-  return {
-    desc: `${typeName} reported near your location.${injuredText} Please help only if safe.`,
-    typeName,
-  };
+  const typeName = typeNames[type] ?? "Emergency";
+  const locPart = locationText ? `near ${locationText}` : "nearby";
+  const who = profile.fullName ? profile.fullName : null;
+  const helperTag =
+    profile.userType && profile.userType !== "Volunteer" && profile.userType !== "Other"
+      ? ` (${profile.userType})`
+      : "";
+  const reporterStr = who ? `Reported by ${who}${helperTag}.` : "Reported anonymously.";
+  const injuredStr =
+    injured === "1-2"
+      ? " 1–2 people may be injured."
+      : injured === "3+"
+      ? " 3 or more people may be injured."
+      : "";
+  const desc =
+    `${typeName} reported ${locPart}. ${reporterStr}${injuredStr} Tap to view live location.`.trim();
+  return { desc, typeName };
 }
-
-// ── Community Notify Section ──────────────────────────────────────────────────
 
 function CommunityNotifSection({
   communities,
@@ -131,11 +147,10 @@ function CommunityNotifSection({
     <View style={[commStyles.card, { backgroundColor: "#0A0F1A", borderColor: "#3B82F6" }]}>
       <View style={commStyles.header}>
         <MaterialIcons name="groups" size={16} color="#3B82F6" />
-        <Text style={commStyles.headerText}>Notify your communities?</Text>
-        <Text style={[commStyles.optionalBadge, { color: colors.mutedForeground }]}>optional</Text>
+        <Text style={commStyles.headerText}>Notify communities</Text>
       </View>
       <Text style={[commStyles.sub, { color: colors.mutedForeground }]}>
-        Send alert to approved members of selected communities.
+        All your communities are pre-selected. Tap to deselect any.
       </Text>
 
       {communities.map((uc) => {
@@ -154,13 +169,28 @@ function CommunityNotifSection({
             onPress={() => onToggle(id)}
             activeOpacity={0.75}
           >
-            <View style={[commStyles.checkbox, { borderColor: selected ? "#3B82F6" : colors.border, backgroundColor: selected ? "#3B82F6" : "transparent" }]}>
+            <View
+              style={[
+                commStyles.checkbox,
+                {
+                  borderColor: selected ? "#3B82F6" : colors.border,
+                  backgroundColor: selected ? "#3B82F6" : "transparent",
+                },
+              ]}
+            >
               {selected && <MaterialIcons name="check" size={12} color="#fff" />}
             </View>
-            <Text style={[commStyles.communityName, { color: colors.foreground }]} numberOfLines={1} maxFontSizeMultiplier={1.1}>
+            <Text
+              style={[commStyles.communityName, { color: colors.foreground }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.1}
+            >
               {uc.community.name}
             </Text>
-            <Text style={[commStyles.communityType, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.0}>
+            <Text
+              style={[commStyles.communityType, { color: colors.mutedForeground }]}
+              maxFontSizeMultiplier={1.0}
+            >
               {uc.community.type}
             </Text>
           </TouchableOpacity>
@@ -178,9 +208,21 @@ function CommunityNotifSection({
         onPress={onSend}
         disabled={sending || selectedIds.size === 0}
       >
-        <MaterialIcons name="send" size={15} color={selectedIds.size > 0 ? "#fff" : colors.mutedForeground} />
-        <Text style={[commStyles.sendBtnText, { color: selectedIds.size > 0 ? "#fff" : colors.mutedForeground }]} maxFontSizeMultiplier={1.1}>
-          {sending ? "Sending..." : `Send to ${selectedIds.size > 0 ? selectedIds.size : ""} Communit${selectedIds.size !== 1 ? "ies" : "y"}`}
+        <MaterialIcons
+          name="send"
+          size={15}
+          color={selectedIds.size > 0 ? "#fff" : colors.mutedForeground}
+        />
+        <Text
+          style={[
+            commStyles.sendBtnText,
+            { color: selectedIds.size > 0 ? "#fff" : colors.mutedForeground },
+          ]}
+          maxFontSizeMultiplier={1.1}
+        >
+          {sending
+            ? "Sending..."
+            : `Send to ${selectedIds.size > 0 ? selectedIds.size : "0"} Communit${selectedIds.size !== 1 ? "ies" : "y"}`}
         </Text>
       </TouchableOpacity>
     </View>
@@ -188,15 +230,9 @@ function CommunityNotifSection({
 }
 
 const commStyles = StyleSheet.create({
-  card: {
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 14,
-    gap: 10,
-  },
+  card: { borderRadius: 12, borderWidth: 1, padding: 14, gap: 10 },
   header: { flexDirection: "row", alignItems: "center", gap: 8 },
   headerText: { fontSize: 14, fontFamily: "Inter_600SemiBold", color: "#3B82F6", flex: 1 },
-  optionalBadge: { fontSize: 11, fontFamily: "Inter_400Regular" },
   sub: { fontSize: 12, fontFamily: "Inter_400Regular", lineHeight: 18 },
   communityRow: {
     flexDirection: "row",
@@ -229,13 +265,121 @@ const commStyles = StyleSheet.create({
   sendBtnText: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
 });
 
-// ── Main Screen ───────────────────────────────────────────────────────────────
+// ── Voice Verify Sheet ─────────────────────────────────────────────────────────
+
+function VoiceVerifySheet({
+  step,
+  answers,
+  onAnswer,
+  colors,
+}: {
+  step: number;
+  answers: Record<string, string>;
+  onAnswer: (qId: string, val: string) => void;
+  colors: ReturnType<typeof useColors>;
+}) {
+  const q = VOICE_QUESTIONS[step];
+  if (!q) return null;
+  return (
+    <View
+      style={[
+        voiceStyles.sheet,
+        { backgroundColor: colors.card, borderColor: colors.border },
+      ]}
+    >
+      <View style={voiceStyles.progressDots}>
+        {VOICE_QUESTIONS.map((_, i) => (
+          <View
+            key={i}
+            style={[
+              voiceStyles.dot,
+              {
+                backgroundColor:
+                  i < step
+                    ? "#22C55E"
+                    : i === step
+                    ? colors.primary
+                    : colors.border,
+                width: i === step ? 20 : 8,
+              },
+            ]}
+          />
+        ))}
+      </View>
+      <Text
+        style={[voiceStyles.questionMain, { color: colors.foreground }]}
+        maxFontSizeMultiplier={1.2}
+      >
+        {q.text}
+      </Text>
+      <Text
+        style={[voiceStyles.questionSub, { color: colors.mutedForeground }]}
+        maxFontSizeMultiplier={1.2}
+      >
+        {q.sub}
+      </Text>
+      <View style={voiceStyles.options}>
+        {q.options.map((opt) => {
+          const selected = answers[q.id] === opt.value;
+          return (
+            <TouchableOpacity
+              key={opt.value}
+              style={[
+                voiceStyles.option,
+                {
+                  backgroundColor: selected ? colors.primary : colors.background,
+                  borderColor: selected ? colors.primary : colors.border,
+                },
+              ]}
+              onPress={() => onAnswer(q.id, opt.value)}
+              activeOpacity={0.75}
+            >
+              <Text
+                style={[
+                  voiceStyles.optionText,
+                  { color: selected ? "#fff" : colors.foreground },
+                ]}
+                maxFontSizeMultiplier={1.2}
+              >
+                {opt.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const voiceStyles = StyleSheet.create({
+  sheet: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 18,
+    gap: 12,
+  },
+  progressDots: { flexDirection: "row", gap: 6, alignItems: "center" },
+  dot: { height: 8, borderRadius: 4 },
+  questionMain: { fontSize: 17, fontFamily: "Inter_600SemiBold", lineHeight: 26 },
+  questionSub: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: -4 },
+  options: { gap: 8 },
+  option: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    alignItems: "center",
+  },
+  optionText: { fontSize: 15, fontFamily: "Inter_500Medium" },
+});
+
+// ── Main Screen ────────────────────────────────────────────────────────────────
 
 export default function EmergencyScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { width: screenW, height: screenH } = useWindowDimensions();
-  const { refreshHistory } = useApp();
+  const { refreshHistory, userProfile, userCommunityIds } = useApp();
 
   const svgSize = useMemo(
     () => Math.min(Math.round(screenW * 0.62), Math.round(screenH * 0.35), 290),
@@ -246,7 +390,6 @@ export default function EmergencyScreen() {
   const circumference = useMemo(() => 2 * Math.PI * circleR, [circleR]);
   const innerSize = useMemo(() => Math.round(svgSize * 0.69), [svgSize]);
   const sosTextSize = useMemo(() => Math.round(svgSize * 0.175), [svgSize]);
-
   const bottomPad = Platform.OS === "web" ? TAB_BAR_HEIGHT_WEB : insets.bottom;
 
   const [sosState, setSosState] = useState<SOSState>("loading");
@@ -262,7 +405,6 @@ export default function EmergencyScreen() {
   const [voiceAnswers, setVoiceAnswers] = useState<Record<string, string>>({});
   const [deviceId, setDeviceId] = useState("");
 
-  // ── Community notification state ───────────────────────────────────────────
   const [myCommunities, setMyCommunities] = useState<UserCommunity[]>([]);
   const [selectedCommunityIds, setSelectedCommunityIds] = useState<Set<string>>(new Set());
   const [communityAlertSent, setCommunityAlertSent] = useState(false);
@@ -279,6 +421,11 @@ export default function EmergencyScreen() {
 
   const cancelTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const cooldownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const currentEventRef = useRef<EmergencyEvent | null>(null);
+
+  useEffect(() => {
+    currentEventRef.current = currentEvent;
+  }, [currentEvent]);
 
   useEffect(() => {
     void initState();
@@ -315,7 +462,10 @@ export default function EmergencyScreen() {
 
   const glowPulse = useCallback(() => {
     glowOpacity.value = withRepeat(
-      withSequence(withTiming(0.4, { duration: 900 }), withTiming(0.1, { duration: 900 })),
+      withSequence(
+        withTiming(0.4, { duration: 900 }),
+        withTiming(0.1, { duration: 900 }),
+      ),
       -1,
       true,
     );
@@ -326,9 +476,9 @@ export default function EmergencyScreen() {
     glowOpacity.value = withTiming(0, { duration: 300 });
   }, [glowOpacity]);
 
-  const animatedCircleProps = useAnimatedProps(
-    () => ({ strokeDashoffset: circumShared.value * (1 - progress.value) }),
-  );
+  const animatedCircleProps = useAnimatedProps(() => ({
+    strokeDashoffset: circumShared.value * (1 - progress.value),
+  }));
   const buttonAnimStyle = useAnimatedStyle(() => ({
     transform: [{ scale: buttonScale.value }],
   }));
@@ -340,6 +490,36 @@ export default function EmergencyScreen() {
     setCommunityAlertSent(false);
     setCommunityAlertSending(false);
   }, []);
+
+  const sendCommunityAlertsInternal = useCallback(
+    async (
+      event: EmergencyEvent,
+      communities: UserCommunity[],
+      selectedIds: Set<string>,
+      profile: UserProfile,
+    ) => {
+      if (selectedIds.size === 0) return;
+      setCommunityAlertSending(true);
+      await sendCommunityAlerts(
+        event.id,
+        Array.from(selectedIds),
+        deviceId,
+        event.latitude ?? 0,
+        event.longitude ?? 0,
+        event.description,
+        event.type,
+        event.timestamp,
+        {
+          reporterName: profile.fullName || undefined,
+          reporterType: profile.userType || undefined,
+          reporterThumbUri: profile.profilePicThumbUri ?? null,
+        },
+      );
+      setCommunityAlertSending(false);
+      setCommunityAlertSent(true);
+    },
+    [deviceId],
+  );
 
   const triggerEmergency = useCallback(async () => {
     buttonScale.value = withSpring(1);
@@ -353,49 +533,67 @@ export default function EmergencyScreen() {
     let lat: number | null = null;
     let lng: number | null = null;
     let locationText = "Location unavailable";
+    let geocodedArea = "";
 
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status === "granted") {
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-        lat = loc.coords.latitude;
-        lng = loc.coords.longitude;
-        locationText = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-      } else {
-        setGpsError("Location permission denied. Alert sent without GPS coordinates.");
-      }
-    } catch {
-      setGpsError("GPS unavailable. Please enable Location in Settings and try again.");
+    const locResult = await getHighAccuracyLocation();
+    if (locResult) {
+      lat = locResult.lat;
+      lng = locResult.lng;
+      locationText = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      geocodedArea = await reverseGeocode(lat, lng);
+    } else {
+      setGpsError("GPS unavailable. Alert sent without coordinates.");
     }
+
+    const profile = userProfile;
+    const typeNames: Record<string, string> = {
+      road_accident: "Road Accident",
+      medical: "Medical Emergency",
+      fire: "Fire Emergency",
+      other: "Emergency",
+    };
+    const helperTag =
+      profile.userType && profile.userType !== "Volunteer" && profile.userType !== "Other"
+        ? ` (${profile.userType})`
+        : "";
+    const who = profile.fullName ? `Reported by ${profile.fullName}${helperTag}.` : "";
+    const locPart = geocodedArea ? `near ${geocodedArea}` : "nearby";
+    const initialDesc = `Emergency alert reported ${locPart}. ${who} Someone may need urgent help.`.trim();
 
     const event: EmergencyEvent = {
       id: Date.now().toString() + Math.random().toString(36).slice(2, 9),
       timestamp: Date.now(),
       latitude: lat,
       longitude: lng,
-      locationText,
+      locationText: geocodedArea || locationText,
       status: "sent",
       type: "Unknown",
-      description:
-        "Emergency alert reported near your location. Someone may need urgent help. Please check only if it is safe.",
+      description: initialDesc,
     };
 
-    const { savedToCloud } = await createEmergencyEvent(event, deviceId);
+    const { savedToCloud } = await createEmergencyEvent(event, deviceId, {
+      reporterName: profile.fullName || undefined,
+      reporterType: profile.userType || undefined,
+      reporterThumbUri: profile.profilePicThumbUri ?? null,
+      communityIds: userCommunityIds,
+    });
+
     if (!savedToCloud && process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID) {
       setNetworkWarning(true);
     }
 
     await recordSOSTrigger();
     void refreshHistory();
-
     setCurrentEvent(event);
     setSosState("triggered");
     setCooldownUntil(Date.now() + COOLDOWN_DURATION_MS);
     glowPulse();
 
-    // Load user's approved communities for optional community alert
     void getUserCommunities(deviceId).then((all) => {
-      setMyCommunities(all.filter((uc) => uc.membership.status === "approved"));
+      const approved = all.filter((uc) => uc.membership.status === "approved");
+      setMyCommunities(approved);
+      const allIds = new Set(approved.map((uc) => uc.community.communityId));
+      setSelectedCommunityIds(allIds);
     });
 
     let tl = CANCEL_WINDOW_SECS;
@@ -409,7 +607,7 @@ export default function EmergencyScreen() {
         setShowVoiceVerify(true);
       }
     }, 1000);
-  }, [deviceId, buttonScale, glowPulse, refreshHistory, resetCommunityState]);
+  }, [deviceId, buttonScale, glowPulse, refreshHistory, resetCommunityState, userProfile, userCommunityIds]);
 
   const handlePressIn = useCallback(() => {
     if (sosState !== "idle" || Date.now() < cooldownUntil) return;
@@ -445,6 +643,9 @@ export default function EmergencyScreen() {
     setGpsError(null);
     setNetworkWarning(false);
     resetCommunityState();
+    setShowVoiceVerify(false);
+    setVoiceStep(0);
+    setVoiceAnswers({});
     progress.value = withTiming(0, { duration: 300 });
   }, [currentEvent, glowOff, progress, refreshHistory, resetCommunityState]);
 
@@ -455,42 +656,73 @@ export default function EmergencyScreen() {
     setGpsError(null);
     setNetworkWarning(false);
     resetCommunityState();
+    setShowVoiceVerify(false);
+    setVoiceStep(0);
+    setVoiceAnswers({});
     progress.value = withTiming(0, { duration: 300 });
     startCooldownTick(cooldownUntil);
   }, [glowOff, progress, cooldownUntil, startCooldownTick, resetCommunityState]);
 
-  const handleVoiceComplete = useCallback(
-    async (answers: Record<string, string>) => {
-      setShowVoiceVerify(false);
-      if (currentEvent) {
-        const { desc, typeName } = buildDescription(
-          answers.real ?? "yes", answers.type ?? "other", answers.injured ?? "unsure",
-        );
-        await updateEmergencyDescription(currentEvent.id, desc, typeName);
-        void refreshHistory();
+  const handleVoiceAnswer = useCallback(
+    async (qId: string, val: string) => {
+      const updated = { ...voiceAnswers, [qId]: val };
+      setVoiceAnswers(updated);
+
+      const nextStep = voiceStep + 1;
+      if (nextStep >= VOICE_QUESTIONS.length) {
+        setShowVoiceVerify(false);
+        setVoiceStep(0);
+        setVoiceAnswers({});
+
+        const event = currentEventRef.current;
+        if (event) {
+          const geocodedText = event.locationText;
+          const { desc, typeName } = buildDescription(
+            updated.real ?? "yes",
+            updated.type ?? "other",
+            updated.injured ?? "unsure",
+            userProfile,
+            geocodedText,
+          );
+          const updatedEvent: EmergencyEvent = { ...event, description: desc, type: typeName };
+          setCurrentEvent(updatedEvent);
+
+          await updateEmergencyDescription(event.id, desc, typeName, {
+            reporterName: userProfile.fullName || undefined,
+            reporterType: userProfile.userType || undefined,
+          });
+          void refreshHistory();
+
+          if (selectedCommunityIds.size > 0 && !communityAlertSent) {
+            await sendCommunityAlertsInternal(updatedEvent, myCommunities, selectedCommunityIds, userProfile);
+          }
+        }
+
+        if (updated.real === "mistake") {
+          await handleCancel();
+        }
+      } else {
+        setVoiceStep(nextStep);
       }
     },
-    [currentEvent, refreshHistory],
+    [
+      voiceAnswers,
+      voiceStep,
+      userProfile,
+      refreshHistory,
+      selectedCommunityIds,
+      communityAlertSent,
+      myCommunities,
+      sendCommunityAlertsInternal,
+      handleCancel,
+    ],
   );
 
   const handleSendCommunityAlerts = useCallback(async () => {
-    if (!currentEvent || selectedCommunityIds.size === 0) return;
-    setCommunityAlertSending(true);
-    const result = await sendCommunityAlerts(
-      currentEvent.id,
-      Array.from(selectedCommunityIds),
-      deviceId,
-      currentEvent.latitude ?? 0,
-      currentEvent.longitude ?? 0,
-      currentEvent.description,
-      currentEvent.type,
-      currentEvent.timestamp,
-    );
-    setCommunityAlertSending(false);
-    if (result.sent) {
-      setCommunityAlertSent(true);
-    }
-  }, [currentEvent, selectedCommunityIds, deviceId]);
+    const event = currentEventRef.current;
+    if (!event || selectedCommunityIds.size === 0) return;
+    await sendCommunityAlertsInternal(event, myCommunities, selectedCommunityIds, userProfile);
+  }, [selectedCommunityIds, myCommunities, userProfile, sendCommunityAlertsInternal]);
 
   const handleToggleCommunity = useCallback((id: string) => {
     setSelectedCommunityIds((prev) => {
@@ -505,13 +737,18 @@ export default function EmergencyScreen() {
   const isDisabled = sosState === "triggered" || sosState === "blocked" || isCooldown;
 
   const hasTopContent =
-    sosState === "triggered" || sosState === "blocked" || !!gpsError || networkWarning;
+    sosState === "triggered" ||
+    sosState === "blocked" ||
+    !!gpsError ||
+    networkWarning;
 
   const showCommunitySection =
     sosState === "triggered" &&
     cancelTimeLeft <= 0 &&
     myCommunities.length > 0 &&
     !communityAlertSent;
+
+  const showVoiceSheet = showVoiceVerify && sosState === "triggered";
 
   return (
     <KeyboardAvoidingView
@@ -525,38 +762,64 @@ export default function EmergencyScreen() {
           headerTintColor: colors.foreground,
           headerShadowVisible: false,
           headerRight: () => (
-            <TouchableOpacity style={styles.menuBtn} onPress={() => router.push("/emergency-history")}>
+            <TouchableOpacity
+              style={styles.menuBtn}
+              onPress={() => router.push("/emergency-history")}
+            >
               <MaterialIcons name="more-vert" size={24} color={colors.mutedForeground} />
             </TouchableOpacity>
           ),
         }}
       />
 
-      {(hasTopContent || showCommunitySection || communityAlertSent) && (
+      {(hasTopContent || showCommunitySection || communityAlertSent || showVoiceSheet) && (
         <ScrollView
           style={styles.topScroll}
-          contentContainerStyle={[styles.topArea, { paddingHorizontal: Math.max(16, screenW * 0.04) }]}
+          contentContainerStyle={[
+            styles.topArea,
+            { paddingHorizontal: Math.max(16, screenW * 0.04) },
+          ]}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          {sosState === "triggered" && currentEvent && (
-            <View style={[styles.statusCard, { backgroundColor: "#0D0000", borderColor: colors.primary }]}>
+          {sosState === "triggered" && currentEvent && !showVoiceSheet && (
+            <View
+              style={[
+                styles.statusCard,
+                { backgroundColor: "#0D0000", borderColor: colors.primary },
+              ]}
+            >
               <View style={styles.statusRow}>
                 <MaterialIcons name="send" size={16} color={colors.primary} />
-                <Text style={[styles.statusTitle, { color: colors.primary }]}>Emergency alert sent</Text>
+                <Text style={[styles.statusTitle, { color: colors.primary }]}>
+                  Emergency alert sent
+                </Text>
               </View>
               <Text style={[styles.statusSub, { color: colors.mutedForeground }]}>
                 Nearby active volunteers notified
               </Text>
-              <View style={styles.locationRow}>
+              <View style={styles.locationRowUi}>
                 <MaterialIcons name="location-on" size={13} color={colors.mutedForeground} />
-                <Text style={[styles.locationText, { color: colors.mutedForeground }]} numberOfLines={1}>
+                <Text
+                  style={[styles.locationText, { color: colors.mutedForeground }]}
+                  numberOfLines={1}
+                >
                   {currentEvent.locationText}
                 </Text>
               </View>
             </View>
           )}
 
-          {showCommunitySection && (
+          {showVoiceSheet && (
+            <VoiceVerifySheet
+              step={voiceStep}
+              answers={voiceAnswers}
+              onAnswer={handleVoiceAnswer}
+              colors={colors}
+            />
+          )}
+
+          {showCommunitySection && !showVoiceSheet && (
             <CommunityNotifSection
               communities={myCommunities}
               selectedIds={selectedCommunityIds}
@@ -568,29 +831,53 @@ export default function EmergencyScreen() {
           )}
 
           {sosState === "triggered" && cancelTimeLeft <= 0 && communityAlertSent && (
-            <View style={[styles.communityAlertSentBadge, { backgroundColor: "#052e16", borderColor: "#22C55E" }]}>
+            <View
+              style={[
+                styles.communityAlertSentBadge,
+                { backgroundColor: "#052e16", borderColor: "#22C55E" },
+              ]}
+            >
               <MaterialIcons name="check-circle" size={14} color="#22C55E" />
               <Text style={styles.communityAlertSentText}>Community members notified</Text>
             </View>
           )}
 
           {sosState === "blocked" && blockMessage && (
-            <View style={[styles.infoChip, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View
+              style={[
+                styles.infoChip,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+            >
               <MaterialIcons name="block" size={14} color={colors.mutedForeground} />
-              <Text style={[styles.infoChipText, { color: colors.mutedForeground }]}>{blockMessage}</Text>
+              <Text style={[styles.infoChipText, { color: colors.mutedForeground }]}>
+                {blockMessage}
+              </Text>
             </View>
           )}
+
           {gpsError && (
-            <View style={[styles.infoChip, { backgroundColor: "#1A0A00", borderColor: "#F59E0B" }]}>
+            <View
+              style={[
+                styles.infoChip,
+                { backgroundColor: "#1A0A00", borderColor: "#F59E0B" },
+              ]}
+            >
               <MaterialIcons name="location-off" size={14} color="#F59E0B" />
               <Text style={[styles.infoChipText, { color: "#F59E0B" }]}>{gpsError}</Text>
             </View>
           )}
+
           {networkWarning && (
-            <View style={[styles.infoChip, { backgroundColor: "#0A1020", borderColor: "#3B82F6" }]}>
+            <View
+              style={[
+                styles.infoChip,
+                { backgroundColor: "#0A1020", borderColor: "#3B82F6" },
+              ]}
+            >
               <MaterialIcons name="wifi-off" size={14} color="#3B82F6" />
               <Text style={[styles.infoChipText, { color: "#3B82F6" }]}>
-                No internet connection. Alert saved locally — sync will retry when online.
+                No internet. Alert saved locally — will sync when online.
               </Text>
             </View>
           )}
@@ -602,7 +889,12 @@ export default function EmergencyScreen() {
           <Animated.View
             style={[
               styles.glowCircle,
-              { width: svgSize, height: svgSize, borderRadius: svgSize / 2, backgroundColor: colors.primary },
+              {
+                width: svgSize,
+                height: svgSize,
+                borderRadius: svgSize / 2,
+                backgroundColor: colors.primary,
+              },
               glowStyle,
             ]}
           />
@@ -630,238 +922,119 @@ export default function EmergencyScreen() {
               strokeLinecap="round"
               strokeDasharray={circumference}
               animatedProps={animatedCircleProps}
-              transform={`rotate(-90, ${svgSize / 2}, ${svgSize / 2})`}
+              rotation="-90"
+              origin={`${svgSize / 2}, ${svgSize / 2}`}
             />
           </Svg>
-          <View style={[styles.buttonLayer, { width: svgSize, height: svgSize }]}>
-            <Pressable onPressIn={handlePressIn} onPressOut={handlePressOut} disabled={isDisabled}>
-              <Animated.View
-                style={[
-                  styles.sosButton,
-                  {
-                    width: innerSize,
-                    height: innerSize,
-                    borderRadius: innerSize / 2,
-                    backgroundColor:
-                      isDisabled
-                        ? sosState === "triggered" ? "#7F1D1D" : colors.card
-                        : "#991B1B",
-                    borderColor: isDisabled ? colors.border : "#EF4444",
-                  },
-                  buttonAnimStyle,
-                ]}
+
+          <Animated.View
+            style={[
+              styles.sosInner,
+              {
+                width: innerSize,
+                height: innerSize,
+                borderRadius: innerSize / 2,
+                backgroundColor:
+                  isDisabled
+                    ? colors.card
+                    : sosState === "holding"
+                    ? "#7C0000"
+                    : "#3D0000",
+                borderColor: isDisabled ? colors.border : colors.primary,
+              },
+              buttonAnimStyle,
+            ]}
+            onStartShouldSetResponder={() => !isDisabled}
+            onResponderGrant={handlePressIn}
+            onResponderRelease={handlePressOut}
+            onResponderTerminate={handlePressOut}
+          >
+            <Text
+              style={[
+                styles.sosText,
+                {
+                  fontSize: sosTextSize,
+                  color: isDisabled ? colors.mutedForeground : "#FFFFFF",
+                },
+              ]}
+              maxFontSizeMultiplier={1}
+            >
+              {sosState === "triggered" ? "SENT" : sosState === "holding" ? "HOLD" : "SOS"}
+            </Text>
+            {sosState === "idle" && !isCooldown && (
+              <Text
+                style={[styles.holdHint, { color: colors.mutedForeground, fontSize: Math.round(svgSize * 0.052) }]}
+                maxFontSizeMultiplier={1}
               >
-                {sosState === "triggered" ? (
-                  <MaterialIcons name="check" size={Math.round(innerSize * 0.32)} color="#FFFFFF" />
-                ) : sosState === "blocked" || isCooldown ? (
-                  <>
-                    <Text style={[styles.cooldownNum, { fontSize: Math.round(innerSize * 0.24) }]}>
-                      {cooldownRemaining}s
-                    </Text>
-                    <Text style={[styles.cooldownLabel, { color: colors.mutedForeground }]}>
-                      {sosState === "blocked" ? "blocked" : "cooldown"}
-                    </Text>
-                  </>
-                ) : sosState === "loading" ? (
-                  <MaterialIcons name="hourglass-empty" size={Math.round(innerSize * 0.25)} color={colors.mutedForeground} />
-                ) : (
-                  <Text style={[styles.sosText, { fontSize: sosTextSize }]}>SOS</Text>
-                )}
-              </Animated.View>
-            </Pressable>
-          </View>
+                Hold to trigger
+              </Text>
+            )}
+            {isCooldown && cooldownRemaining > 0 && (
+              <Text
+                style={[styles.holdHint, { color: colors.mutedForeground, fontSize: Math.round(svgSize * 0.052) }]}
+                maxFontSizeMultiplier={1}
+              >
+                {Math.floor(cooldownRemaining / 60)}:{String(cooldownRemaining % 60).padStart(2, "0")}
+              </Text>
+            )}
+          </Animated.View>
         </View>
 
-        <View style={styles.hintArea}>
-          {sosState === "idle" && !isCooldown && (
-            <>
-              <Text style={[styles.holdHint, { color: colors.mutedForeground }]}>
-                Hold for 3 seconds to send emergency alert
-              </Text>
-              <Text style={[styles.warningHint, { color: colors.mutedForeground }]}>
-                Use only for real emergencies.
-              </Text>
-            </>
-          )}
-          {sosState === "holding" && (
-            <Text style={[styles.holdHint, { color: colors.foreground }]}>Keep holding...</Text>
-          )}
+        {sosState === "triggered" && cancelTimeLeft > 0 && (
+          <TouchableOpacity
+            style={[styles.cancelBtn, { borderColor: colors.border, backgroundColor: colors.card }]}
+            onPress={handleCancel}
+          >
+            <Text style={[styles.cancelBtnText, { color: colors.foreground }]}>
+              Cancel ({cancelTimeLeft}s)
+            </Text>
+          </TouchableOpacity>
+        )}
 
-          {sosState === "triggered" && cancelTimeLeft > 0 && (
-            <TouchableOpacity
-              style={[styles.cancelBtn, { borderColor: colors.primary }]}
-              onPress={handleCancel}
-            >
-              <Text style={[styles.cancelText, { color: colors.primary }]}>
-                Cancel accidental alert ({cancelTimeLeft}s)
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          {sosState === "triggered" && cancelTimeLeft <= 0 && (
-            <TouchableOpacity
-              style={[styles.resetBtn, { borderColor: colors.border }]}
-              onPress={handleReset}
-            >
-              <Text style={[styles.resetText, { color: colors.mutedForeground }]}>
-                Back to Standby
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
+        {sosState === "triggered" && cancelTimeLeft <= 0 && (
+          <TouchableOpacity
+            style={[styles.cancelBtn, { borderColor: colors.border, backgroundColor: colors.card }]}
+            onPress={handleReset}
+          >
+            <Text style={[styles.cancelBtnText, { color: colors.mutedForeground }]}>
+              Done
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
 
-      <Text
+      <View
         style={[
-          styles.disclaimer,
-          { color: colors.mutedForeground, paddingBottom: bottomPad + 14, paddingHorizontal: screenW * 0.06 },
+          styles.bottomHints,
+          { paddingBottom: Math.max(bottomPad + 12, 24) },
         ]}
-        maxFontSizeMultiplier={1.2}
       >
-        Fake or spam emergency alerts may stop real help from reaching people.
-      </Text>
-
-      <VoiceVerifyModal
-        visible={showVoiceVerify}
-        onComplete={handleVoiceComplete}
-        onSkip={() => setShowVoiceVerify(false)}
-        step={voiceStep}
-        setStep={setVoiceStep}
-        answers={voiceAnswers}
-        setAnswers={setVoiceAnswers}
-      />
+        {sosState === "idle" && !isCooldown && !blockMessage && (
+          <Text
+            style={[styles.hintText, { color: colors.mutedForeground }]}
+            maxFontSizeMultiplier={1.2}
+          >
+            Press and hold the SOS button for {HOLD_DURATION / 1000}s to trigger an emergency alert
+          </Text>
+        )}
+        {isCooldown && (
+          <Text
+            style={[styles.hintText, { color: colors.mutedForeground }]}
+            maxFontSizeMultiplier={1.2}
+          >
+            Please wait before triggering another alert
+          </Text>
+        )}
+      </View>
     </KeyboardAvoidingView>
   );
 }
 
-function VoiceVerifyModal({
-  visible,
-  onComplete,
-  onSkip,
-  step,
-  setStep,
-  answers,
-  setAnswers,
-}: {
-  visible: boolean;
-  onComplete: (answers: Record<string, string>) => void;
-  onSkip: () => void;
-  step: number;
-  setStep: (s: number) => void;
-  answers: Record<string, string>;
-  setAnswers: (a: Record<string, string>) => void;
-}) {
-  const colors = useColors();
-  const insets = useSafeAreaInsets();
-  const q = VOICE_QUESTIONS[step];
-
-  const handleAnswer = (value: string) => {
-    const updated = { ...answers, [q.id]: value };
-    setAnswers(updated);
-    if (value === "mistake") {
-      onComplete(updated);
-      setStep(0);
-      setAnswers({});
-      return;
-    }
-    if (step < VOICE_QUESTIONS.length - 1) {
-      setStep(step + 1);
-    } else {
-      onComplete(updated);
-      setStep(0);
-      setAnswers({});
-    }
-  };
-
-  return (
-    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent>
-      <View style={voiceStyles.overlay}>
-        <View
-          style={[
-            voiceStyles.sheet,
-            {
-              backgroundColor: colors.card,
-              borderColor: colors.border,
-              paddingBottom: Math.max(insets.bottom + 24, 32),
-            },
-          ]}
-        >
-          <View style={voiceStyles.topRow}>
-            <View style={voiceStyles.dots}>
-              {VOICE_QUESTIONS.map((_, i) => (
-                <View
-                  key={i}
-                  style={[
-                    voiceStyles.dot,
-                    { backgroundColor: i <= step ? colors.primary : colors.border },
-                  ]}
-                />
-              ))}
-            </View>
-            <TouchableOpacity onPress={onSkip} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-              <Text style={[voiceStyles.skipText, { color: colors.mutedForeground }]}>Skip</Text>
-            </TouchableOpacity>
-          </View>
-          <Text style={[voiceStyles.subTitle, { color: colors.mutedForeground }]}>
-            Alert is sent. Help us understand better.
-          </Text>
-          <Text style={[voiceStyles.questionHindi, { color: colors.foreground }]}>{q.text}</Text>
-          <Text style={[voiceStyles.questionEn, { color: colors.mutedForeground }]}>{q.sub}</Text>
-          <View style={voiceStyles.options}>
-            {q.options.map((opt) => (
-              <TouchableOpacity
-                key={opt.value}
-                style={[
-                  voiceStyles.optionBtn,
-                  { borderColor: colors.border, backgroundColor: colors.background },
-                ]}
-                onPress={() => handleAnswer(opt.value)}
-              >
-                <Text style={[voiceStyles.optionText, { color: colors.foreground }]}>
-                  {opt.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
-const voiceStyles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.6)" },
-  sheet: {
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    borderWidth: 1,
-    borderBottomWidth: 0,
-    padding: 24,
-    gap: 14,
-  },
-  topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  dots: { flexDirection: "row", gap: 6 },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  skipText: { fontSize: 14, fontFamily: "Inter_500Medium" },
-  subTitle: { fontSize: 12, fontFamily: "Inter_400Regular" },
-  questionHindi: { fontSize: 18, fontFamily: "Inter_600SemiBold", lineHeight: 26 },
-  questionEn: { fontSize: 13, fontFamily: "Inter_400Regular" },
-  options: { gap: 10, marginTop: 6 },
-  optionBtn: {
-    paddingVertical: 14,
-    paddingHorizontal: 18,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: "center",
-  },
-  optionText: { fontSize: 15, fontFamily: "Inter_500Medium" },
-});
-
 const styles = StyleSheet.create({
   root: { flex: 1 },
   menuBtn: { padding: 8, marginRight: 8 },
-  topScroll: { maxHeight: 300, flexShrink: 0 },
-  topArea: { gap: 10, paddingTop: 10, paddingBottom: 6 },
+  topScroll: { flex: 0, maxHeight: "48%" },
+  topArea: { paddingTop: 10, paddingBottom: 8, gap: 10 },
   statusCard: {
     borderRadius: 12,
     borderWidth: 1,
@@ -870,9 +1043,9 @@ const styles = StyleSheet.create({
   },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   statusTitle: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
-  statusSub: { fontSize: 12, fontFamily: "Inter_400Regular" },
-  locationRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
-  locationText: { fontSize: 11, fontFamily: "Inter_400Regular", flex: 1 },
+  statusSub: { fontSize: 12, fontFamily: "Inter_400Regular", lineHeight: 18 },
+  locationRowUi: { flexDirection: "row", alignItems: "center", gap: 4 },
+  locationText: { fontSize: 12, fontFamily: "Inter_400Regular", flex: 1 },
   communityAlertSentBadge: {
     flexDirection: "row",
     alignItems: "center",
@@ -881,62 +1054,49 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
   },
-  communityAlertSentText: { fontSize: 13, fontFamily: "Inter_500Medium", color: "#22C55E" },
+  communityAlertSentText: {
+    fontSize: 13,
+    fontFamily: "Inter_500Medium",
+    color: "#22C55E",
+  },
   infoChip: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 8,
-    padding: 10,
+    padding: 12,
     borderRadius: 10,
     borderWidth: 1,
   },
   infoChipText: { fontSize: 12, fontFamily: "Inter_400Regular", flex: 1, lineHeight: 18 },
-  centerArea: {
-    flex: 1,
+  centerArea: { flex: 1, alignItems: "center", justifyContent: "center", gap: 20 },
+  sosWrapper: { alignItems: "center", justifyContent: "center", position: "relative" },
+  glowCircle: { position: "absolute", zIndex: 0 },
+  sosInner: {
     alignItems: "center",
     justifyContent: "center",
-    gap: 20,
-  },
-  sosWrapper: { alignItems: "center", justifyContent: "center" },
-  glowCircle: {
-    position: "absolute",
-    opacity: 0,
-  },
-  buttonLayer: {
-    position: "absolute",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  sosButton: {
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 2,
+    borderWidth: 2.5,
+    zIndex: 2,
     gap: 4,
+    shadowColor: "#FF2D2D",
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.5,
+    shadowRadius: 16,
+    elevation: 8,
   },
-  sosText: { color: "#FFFFFF", fontFamily: "Inter_700Bold", letterSpacing: 4 },
-  cooldownNum: { color: "#FFFFFF", fontFamily: "Inter_700Bold" },
-  cooldownLabel: { fontSize: 11, fontFamily: "Inter_400Regular" },
-  hintArea: { alignItems: "center", gap: 8 },
-  holdHint: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center" },
-  warningHint: { fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "center" },
+  sosText: { fontFamily: "Inter_700Bold", letterSpacing: 4, color: "#FFFFFF" },
+  holdHint: { fontFamily: "Inter_400Regular", color: "#999" },
   cancelBtn: {
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 24,
+    borderRadius: 12,
     borderWidth: 1,
-  },
-  cancelText: { fontSize: 14, fontFamily: "Inter_500Medium" },
-  resetBtn: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 28,
     paddingVertical: 12,
-    borderRadius: 24,
-    borderWidth: 1,
   },
-  resetText: { fontSize: 14, fontFamily: "Inter_500Medium" },
-  disclaimer: {
-    fontSize: 11,
+  cancelBtnText: { fontSize: 14, fontFamily: "Inter_500Medium" },
+  bottomHints: { alignItems: "center", paddingHorizontal: 32 },
+  hintText: {
+    fontSize: 13,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
-    lineHeight: 18,
+    lineHeight: 20,
   },
 });

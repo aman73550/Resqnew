@@ -1,0 +1,215 @@
+FIXES AND IMPROVEMENTS TO IMPLEMENT
+
+1. Always send emergency alerts to selected community/group members also.
+   Group members must receive alerts even if nearby volunteer radius does not include them.
+
+2. Group member notifications must have:
+
+- different notification appearance
+- different emergency sound
+- community-based notification UI
+- community badge/icon
+- highlighted community name
+
+3. Add account creation system.
+
+Required fields:
+
+- Full name
+- Mobile number
+- Profile picture
+- User type:
+  Volunteer / Doctor / Ambulance / Police / Fire Brigade / Public Helper / Other
+- Auto-fetch GPS location from mobile
+- Optional manual area/location edit
+
+4. Mobile number privacy:
+
+- Mobile number must be visible only to approved group/community members.
+- Do not show number publicly to nearby volunteers outside community.
+
+5. Profile picture system:
+
+- User can upload profile picture.
+- App automatically compresses image intelligently.
+- Maintain visual quality while reducing file size.
+- Use modern image compression and resizing.
+- Generate optimized thumbnail version for notifications.
+- Profile picture should appear inside emergency notification in slightly larger visible circular format for better recognition.
+
+6. Fix Volunteer ON/OFF system completely.
+
+Volunteer Mode must:
+
+- reliably start/stop background location updates
+- properly register/unregister volunteer
+- work after app restart
+- restore state after reopening app
+- handle battery optimization properly
+- handle notification permissions correctly
+- prevent duplicate registrations
+- sync status with backend correctly
+
+7. Emergency draft generation improvement.
+
+Input sources:
+
+- user voice answers
+- emergency type
+- GPS location
+- timestamp
+- reporter profile picture
+- helper category
+- community/group info
+
+Use these inputs to generate dynamic emergency notification drafts automatically.
+
+Example:
+“Road accident reported near Sector 18. Reported by verified community helper. Two people may be injured. Tap to view live location.”
+
+8. Volunteer notifications and community notifications must look different.
+
+Volunteer alerts:
+
+- red emergency theme
+- loud alert tone
+- radius-based emergency appearance
+
+Community alerts:
+
+- community-colored UI
+- softer but urgent sound
+- community member profile image visible
+- community badge visible
+
+9. Community/group creation improvements.
+
+While creating community:
+
+- auto-fetch GPS location by default
+- auto-detect city/area
+- allow optional manual edit
+- save community base location
+
+10. Notification UI improvements.
+
+Notification should support:
+
+- reporter profile image
+- helper type badge
+- emergency type icon
+- community/group icon
+- larger notification layout
+- expandable notification
+- high visibility emergency design
+
+11. Add notification categories.
+
+Different sounds and appearance for:
+
+- Medical emergency
+- Road accident
+- Fire emergency
+- Community emergency
+- Verified helper alert
+
+12. Improve backend reliability.
+
+Prevent:
+
+- duplicate notifications
+- duplicate emergency events
+- stale volunteer data
+- invalid location updates
+- notification loops
+- repeated alerts to same user
+
+13. Improve location system.
+
+- Use high-accuracy GPS when SOS triggers.
+- Use balanced/background mode for volunteers.
+- Detect low accuracy locations.
+- Retry location fetch if accuracy is poor.
+
+14. Improve notification targeting logic.
+
+Emergency should send alerts to:
+
+- nearby active volunteers
+- selected community members
+- verified helper categories if nearby
+
+Exclude:
+
+- reporter device
+- blocked users
+- inactive volunteers
+- duplicate devices
+
+15. Add helper categories visually.
+
+Show helper category badges:
+
+- Doctor
+- Ambulance
+- Police
+- Fire Brigade
+- Volunteer
+- Community Helper
+
+Use badge colors and icons.
+
+16. Improve profile system.
+
+Profile page should include:
+
+- name
+- helper category
+- profile picture
+- volunteer status
+- joined communities
+- emergency history
+
+Minimal clean design only.
+
+17. Make all layouts fully responsive.
+
+Handle:
+
+- safe area
+- status bar
+- notch devices
+- foldables
+- tablets
+- keyboard overlap
+- bottom navigation spacing
+
+18. Optimize app performance.
+
+- Reduce battery usage
+- Compress network payloads
+- Lazy load profile images
+- Cache notification assets
+- Use optimized Firestore queries
+- Prevent memory leaks
+
+19. Improve emergency notification generation logic.
+
+Use:
+
+- location
+- time
+- helper type
+- voice answers
+- profile image
+- community name
+- emergency category
+
+to generate contextual smart notifications automatically.
+
+20. Keep UI minimal despite all backend improvements.
+    No social feed.
+    No messaging.
+    No comments.
+    No unnecessary complexity.
+    Emergency-first design only.

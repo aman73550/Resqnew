@@ -16,8 +16,6 @@ import {
 import { db, isFirebaseConfigured } from "./firebase";
 import { sendEmergencyAlert } from "./notificationService";
 
-// ─── Types ──────────────────────────────────────────────────────────────────
-
 export type CommunityType =
   | "Family"
   | "NGO"
@@ -64,15 +62,11 @@ export interface UserCommunity {
   membership: CommunityMember;
 }
 
-// ─── Constants ───────────────────────────────────────────────────────────────
-
 const LOCAL_COMMUNITIES_KEY = "@resq_my_communities";
 const APPROVED_IDS_KEY = "@resq_approved_community_ids";
 const LAST_COMMUNITY_ALERT_KEY = "@resq_last_community_alert";
 const COMMUNITY_ALERT_COOLDOWN_MS = 30 * 60 * 1000;
 const ALERT_RECENT_WINDOW_MS = 30 * 60 * 1000;
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function generateInviteCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -149,8 +143,6 @@ export async function getApprovedCommunityIds(): Promise<string[]> {
   }
 }
 
-// ─── Create ──────────────────────────────────────────────────────────────────
-
 export async function createCommunity(
   name: string,
   type: CommunityType,
@@ -212,8 +204,6 @@ export async function createCommunity(
   return { community };
 }
 
-// ─── Get user's communities ───────────────────────────────────────────────────
-
 export async function getUserCommunities(deviceId: string): Promise<UserCommunity[]> {
   const firestore = db;
   if (!isFirebaseConfigured || !firestore) {
@@ -249,8 +239,6 @@ export async function getUserCommunities(deviceId: string): Promise<UserCommunit
     return getLocalCommunities();
   }
 }
-
-// ─── Join ─────────────────────────────────────────────────────────────────────
 
 export async function requestJoinCommunity(
   inviteCode: string,
@@ -323,8 +311,6 @@ export async function requestJoinCommunity(
     return { success: false, error: "Something went wrong. Please try again." };
   }
 }
-
-// ─── Members ─────────────────────────────────────────────────────────────────
 
 export async function getCommunityById(communityId: string): Promise<Community | null> {
   const firestore = db;
@@ -416,8 +402,6 @@ export async function getMyMembership(
   }
 }
 
-// ─── Admin actions ────────────────────────────────────────────────────────────
-
 async function verifyAdmin(communityId: string, adminDeviceId: string): Promise<boolean> {
   const firestore = db;
   if (!firestore) return false;
@@ -433,77 +417,47 @@ async function verifyAdmin(communityId: string, adminDeviceId: string): Promise<
   }
 }
 
-export async function approveMember(
-  communityId: string,
-  memberUserId: string,
-  adminDeviceId: string,
-): Promise<void> {
+export async function approveMember(communityId: string, memberUserId: string, adminDeviceId: string): Promise<void> {
   const firestore = db;
   if (!isFirebaseConfigured || !firestore) return;
   if (!(await verifyAdmin(communityId, adminDeviceId))) return;
-  await updateDoc(doc(firestore, "communityMembers", `${communityId}_${memberUserId}`), {
-    status: "approved",
-    joinedAt: Date.now(),
-  });
+  await updateDoc(doc(firestore, "communityMembers", `${communityId}_${memberUserId}`), { status: "approved", joinedAt: Date.now() });
 }
 
-export async function rejectMember(
-  communityId: string,
-  memberUserId: string,
-  adminDeviceId: string,
-): Promise<void> {
+export async function rejectMember(communityId: string, memberUserId: string, adminDeviceId: string): Promise<void> {
   const firestore = db;
   if (!isFirebaseConfigured || !firestore) return;
   if (!(await verifyAdmin(communityId, adminDeviceId))) return;
-  await updateDoc(doc(firestore, "communityMembers", `${communityId}_${memberUserId}`), {
-    status: "rejected",
-  });
+  await updateDoc(doc(firestore, "communityMembers", `${communityId}_${memberUserId}`), { status: "rejected" });
 }
 
-export async function removeMember(
-  communityId: string,
-  memberUserId: string,
-  adminDeviceId: string,
-): Promise<void> {
+export async function removeMember(communityId: string, memberUserId: string, adminDeviceId: string): Promise<void> {
   const firestore = db;
   if (!isFirebaseConfigured || !firestore) return;
   if (memberUserId === adminDeviceId) return;
   if (!(await verifyAdmin(communityId, adminDeviceId))) return;
-  await updateDoc(doc(firestore, "communityMembers", `${communityId}_${memberUserId}`), {
-    status: "removed",
-  });
+  await updateDoc(doc(firestore, "communityMembers", `${communityId}_${memberUserId}`), { status: "removed" });
 }
 
-export async function promoteMember(
-  communityId: string,
-  memberUserId: string,
-  adminDeviceId: string,
-): Promise<void> {
+export async function promoteMember(communityId: string, memberUserId: string, adminDeviceId: string): Promise<void> {
   const firestore = db;
   if (!isFirebaseConfigured || !firestore) return;
   if (!(await verifyAdmin(communityId, adminDeviceId))) return;
-  await updateDoc(doc(firestore, "communityMembers", `${communityId}_${memberUserId}`), {
-    role: "admin",
-  });
+  await updateDoc(doc(firestore, "communityMembers", `${communityId}_${memberUserId}`), { role: "admin" });
 }
 
 export async function leaveCommunity(communityId: string, deviceId: string): Promise<void> {
   const firestore = db;
   if (isFirebaseConfigured && firestore) {
     try {
-      await updateDoc(doc(firestore, "communityMembers", `${communityId}_${deviceId}`), {
-        status: "removed",
-      });
+      await updateDoc(doc(firestore, "communityMembers", `${communityId}_${deviceId}`), { status: "removed" });
     } catch {}
   }
   const existing = await getLocalCommunities();
   await saveLocalCommunities(existing.filter((uc) => uc.community.communityId !== communityId));
 }
 
-export async function deleteCommunity(
-  communityId: string,
-  adminDeviceId: string,
-): Promise<void> {
+export async function deleteCommunity(communityId: string, adminDeviceId: string): Promise<void> {
   const firestore = db;
   if (isFirebaseConfigured && firestore) {
     if (!(await verifyAdmin(communityId, adminDeviceId))) return;
@@ -515,7 +469,11 @@ export async function deleteCommunity(
   await saveLocalCommunities(existing.filter((uc) => uc.community.communityId !== communityId));
 }
 
-// ─── Send Community Alerts ───────────────────────────────────────────────────
+export interface CommunityAlertMeta {
+  reporterName?: string;
+  reporterType?: string;
+  reporterThumbUri?: string | null;
+}
 
 export async function sendCommunityAlerts(
   emergencyEventId: string,
@@ -526,6 +484,7 @@ export async function sendCommunityAlerts(
   description: string,
   emergencyType: string,
   timestamp: number,
+  meta?: CommunityAlertMeta,
 ): Promise<{ sent: boolean; error?: string }> {
   if (communityIds.length === 0) return { sent: false };
 
@@ -550,6 +509,9 @@ export async function sendCommunityAlerts(
       timestamp,
       createdAt: Date.now(),
       status: "sent",
+      ...(meta?.reporterName ? { reporterName: meta.reporterName } : {}),
+      ...(meta?.reporterType ? { reporterType: meta.reporterType } : {}),
+      ...(meta?.reporterThumbUri ? { reporterThumbUri: meta.reporterThumbUri } : {}),
     });
     await AsyncStorage.setItem(LAST_COMMUNITY_ALERT_KEY, Date.now().toString());
     return { sent: true };
@@ -557,8 +519,6 @@ export async function sendCommunityAlerts(
     return { sent: false, error: "Failed to send. Please try again." };
   }
 }
-
-// ─── Community Alert Listener ─────────────────────────────────────────────────
 
 export function startCommunityAlertListener(
   userCommunityIds: string[],
@@ -571,6 +531,10 @@ export function startCommunityAlertListener(
     description: string;
     emergencyType: string;
     timestamp: number;
+    communityName?: string;
+    reporterName?: string;
+    reporterType?: string;
+    reporterThumbUri?: string;
   }) => void,
 ): Unsubscribe {
   const firestore = db;
@@ -597,14 +561,25 @@ export function startCommunityAlertListener(
       seenIds.add(alertId);
 
       const loc = data.location as { latitude: number; longitude: number };
+      const reporterName = data.reporterName as string | undefined;
+      const reporterType = data.reporterType as string | undefined;
+      const reporterThumbUri = data.reporterThumbUri as string | undefined;
+
+      const description = reporterName
+        ? `${reporterName} may need urgent help. Tap to view live location.`
+        : "A community member may need urgent help. Tap to view live location.";
+
       const payload = {
         communityAlertId: alertId,
         eventId: data.emergencyEventId as string,
         lat: loc.latitude,
         lng: loc.longitude,
-        description: "A community member may need urgent help.",
+        description,
         emergencyType: (data.emergencyType as string) || "Emergency",
         timestamp: data.timestamp as number,
+        reporterName,
+        reporterType,
+        reporterThumbUri,
       };
 
       void sendEmergencyAlert({
@@ -612,9 +587,13 @@ export function startCommunityAlertListener(
         lat: payload.lat,
         lng: payload.lng,
         distance: 0,
-        description: "A community member may need urgent help. Tap to view location.",
+        description: payload.description,
         emergencyType: payload.emergencyType,
         timestamp: payload.timestamp,
+        isCommunityAlert: true,
+        reporterName,
+        reporterType,
+        reporterThumbUri: reporterThumbUri ?? null,
       });
 
       onNewAlert(payload);

@@ -3,6 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 
 import type { NearbyEmergency } from "@/services/volunteerService";
 import { getApprovedCommunityIds } from "@/services/communityService";
+import { getProfile, type UserProfile } from "@/services/profileService";
 
 export interface EmergencyEvent {
   id: string;
@@ -26,6 +27,8 @@ interface AppContextType {
   userCommunityIds: string[];
   setUserCommunityIds: (ids: string[]) => void;
   refreshCommunityIds: () => Promise<void>;
+  userProfile: UserProfile;
+  refreshProfile: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -33,11 +36,25 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 const HISTORY_KEY = "@resq_emergency_history";
 const VOLUNTEER_KEY = "@resq_volunteer_active";
 
+const DEFAULT_PROFILE: UserProfile = {
+  fullName: "",
+  mobileNumber: "",
+  mobileVisible: false,
+  profilePicUri: null,
+  profilePicThumbUri: null,
+  userType: "Volunteer",
+  locationText: "",
+  lat: null,
+  lng: null,
+  updatedAt: 0,
+};
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [emergencyHistory, setEmergencyHistoryState] = useState<EmergencyEvent[]>([]);
   const [isVolunteerActive, setIsVolunteerActiveState] = useState(false);
   const [pendingAlert, setPendingAlert] = useState<NearbyEmergency | null>(null);
   const [userCommunityIds, setUserCommunityIdsState] = useState<string[]>([]);
+  const [userProfile, setUserProfileState] = useState<UserProfile>(DEFAULT_PROFILE);
 
   useEffect(() => {
     void loadData();
@@ -45,14 +62,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const loadData = async () => {
     try {
-      const [historyStr, volunteerStr, communityIds] = await Promise.all([
+      const [historyStr, volunteerStr, communityIds, profile] = await Promise.all([
         AsyncStorage.getItem(HISTORY_KEY),
         AsyncStorage.getItem(VOLUNTEER_KEY),
         getApprovedCommunityIds(),
+        getProfile(),
       ]);
       if (historyStr) setEmergencyHistoryState(JSON.parse(historyStr) as EmergencyEvent[]);
       if (volunteerStr) setIsVolunteerActiveState(JSON.parse(volunteerStr) as boolean);
       setUserCommunityIdsState(communityIds);
+      setUserProfileState(profile);
     } catch {}
   };
 
@@ -83,6 +102,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setUserCommunityIdsState(ids);
   }, []);
 
+  const refreshProfile = useCallback(async () => {
+    const profile = await getProfile();
+    setUserProfileState(profile);
+  }, []);
+
   return (
     <AppContext.Provider
       value={{
@@ -96,6 +120,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         userCommunityIds,
         setUserCommunityIds,
         refreshCommunityIds,
+        userProfile,
+        refreshProfile,
       }}
     >
       {children}
