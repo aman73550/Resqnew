@@ -730,20 +730,24 @@ export default function EmergencyScreen() {
       </View>
 
       {/* ── Bottom hints + sweet warning ─────────────────────── */}
-      <View style={[styles.bottomHints, { paddingBottom: Math.max(bottomNavH + 10, 20) }]}>
+      <View style={[styles.bottomHints, {
+        paddingHorizontal: Math.max(16, Math.round(screenW * 0.05)),
+        paddingBottom: Math.max(bottomNavH + 18, 28),
+        paddingTop: screenH < 700 ? 6 : 10,
+      }]}>
         {sosState === "idle" && !isCooldown && !blockMessage && (
-          <Text style={[styles.hintText, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.2}>
+          <Text style={[styles.hintText, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.1}>
             {t.holdHint(HOLD_DURATION / 1000)}
           </Text>
         )}
         {isCooldown && (
-          <Text style={[styles.hintText, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.2}>
+          <Text style={[styles.hintText, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.1}>
             {t.cooldownHint}
           </Text>
         )}
         <View style={[styles.sweetWarn, { borderColor: colors.border, backgroundColor: colors.card }]}>
           <Text style={styles.sweetIcon}>🙏</Text>
-          <Text style={[styles.sweetText, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.1}>
+          <Text style={[styles.sweetText, { color: colors.mutedForeground, fontSize: screenH < 700 ? 11 : 12 }]} maxFontSizeMultiplier={1.0}>
             {t.sweetWarn}
           </Text>
         </View>
@@ -971,15 +975,15 @@ const styles = StyleSheet.create({
   holdHint: { fontFamily: "Inter_400Regular" },
   cancelBtn: { borderRadius: 12, borderWidth: 1, paddingHorizontal: 28, paddingVertical: 12 },
   cancelBtnText: { fontSize: 14, fontFamily: "Inter_500Medium" },
-  bottomHints: { alignItems: "center", paddingHorizontal: 20, gap: 10 },
-  hintText: { fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "center", lineHeight: 20, marginBottom: 2 },
+  bottomHints: { alignItems: "center", gap: 8 },
+  hintText: { fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "center", lineHeight: 20 },
   sweetWarn: {
     flexDirection: "row", alignItems: "flex-start", gap: 10,
-    borderWidth: 1, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 14,
+    borderWidth: 1, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 13,
     width: "100%",
   },
-  sweetIcon: { fontSize: 18, lineHeight: 22 },
-  sweetText: { flex: 1, fontSize: 12, fontFamily: "Inter_400Regular", lineHeight: 19, fontStyle: "italic" },
+  sweetIcon: { fontSize: 16, lineHeight: 21, marginTop: 1 },
+  sweetText: { flex: 1, fontSize: 12, fontFamily: "Inter_400Regular", lineHeight: 19 },
   voiceSheet: { borderRadius: 16, borderWidth: 1, padding: 18, gap: 12 },
   voiceDots: { flexDirection: "row", gap: 6, alignItems: "center" },
   voiceDot: { height: 8, borderRadius: 4 },

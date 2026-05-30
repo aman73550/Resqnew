@@ -122,7 +122,7 @@ export default function ProfileSetupScreen() {
             <Text style={[styles.appName, { color: colors.foreground }]}>ResQ</Text>
             <Text style={[styles.setupTitle, { color: colors.foreground }]}>Create your profile</Text>
             <Text style={[styles.setupSub, { color: colors.mutedForeground }]}>
-              Your info helps responders identify you. You can change it anytime.
+              Responders nearby will see your name and helper type during an emergency.
             </Text>
           </View>
 
@@ -222,7 +222,7 @@ export default function ProfileSetupScreen() {
             </Text>
           </TouchableOpacity>
 
-          <Text style={[styles.skipNote, { color: colors.mutedForeground }]}>You can edit your profile anytime from the menu</Text>
+          <Text style={[styles.skipNote, { color: colors.mutedForeground }]}>Profile ko menu se kabhi bhi update kar sakte hain</Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
@@ -254,8 +254,6 @@ const styles = StyleSheet.create({
   badgeText: { fontSize: 13, fontFamily: "Inter_500Medium" },
   visToggle: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 10, borderWidth: 1 },
   visToggleText: { fontSize: 11, fontFamily: "Inter_500Medium" },
-  gpsBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 10, borderWidth: 1 },
-  gpsBtnText: { fontSize: 11, fontFamily: "Inter_500Medium" },
   continueBtn: { borderRadius: 14, borderWidth: 1, paddingVertical: 17, alignItems: "center", marginTop: 8 },
   continueBtnText: { fontSize: 17, fontFamily: "Inter_700Bold" },
   skipNote: { fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "center" },

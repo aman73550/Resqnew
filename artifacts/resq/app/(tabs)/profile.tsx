@@ -16,6 +16,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -82,8 +83,10 @@ const badgeStyles = StyleSheet.create({
 export default function ProfileScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { width: screenW } = useWindowDimensions();
   const { userProfile, refreshProfile } = useApp();
   const bottomPad = Platform.OS === "web" ? TAB_BAR_HEIGHT_WEB : insets.bottom;
+  const hPad = Math.max(16, Math.round(screenW * 0.05));
 
   const [fullName, setFullName] = useState(userProfile.fullName);
   const [mobileNumber, setMobileNumber] = useState(userProfile.mobileNumber);
@@ -226,7 +229,7 @@ export default function ProfileScreen() {
         <ScrollView
           contentContainerStyle={[
             styles.content,
-            { paddingBottom: Math.max(bottomPad + 32, 48) },
+            { paddingBottom: Math.max(bottomPad + 32, 48), paddingHorizontal: hPad },
           ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"

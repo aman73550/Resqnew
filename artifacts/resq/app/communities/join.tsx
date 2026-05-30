@@ -164,7 +164,7 @@ export default function JoinCommunityScreen() {
               maxLength={40}
             />
             <Text style={[styles.fieldHint, { color: colors.mutedForeground }]}>
-              Optional — shown to the admin when reviewing your request.
+              Optional — admin ko request review karte waqt dikhega.
             </Text>
           </View>
 
