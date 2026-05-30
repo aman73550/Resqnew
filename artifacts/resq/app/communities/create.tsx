@@ -1,7 +1,6 @@
-import * as Location from "expo-location";
 import { router } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -22,7 +21,7 @@ import { useColors } from "@/hooks/useColors";
 import { useApp } from "@/context/AppContext";
 import { getDeviceId } from "@/services/deviceService";
 import { createCommunity, COMMUNITY_TYPES, type CommunityType } from "@/services/communityService";
-import { getCityArea } from "@/services/locationService";
+import AutoLocationInput from "@/components/AutoLocationInput";
 
 const WEB_HEADER_OFFSET = 67;
 
@@ -37,30 +36,11 @@ export default function CreateCommunityScreen() {
   const [cityArea, setCityArea] = useState(userProfile.locationText || "");
   const [displayName, setDisplayName] = useState(userProfile.fullName || "");
   const [loading, setLoading] = useState(false);
-  const [fetchingLoc, setFetchingLoc] = useState(false);
   const [createdCommunity, setCreatedCommunity] = useState<{ name: string; inviteCode: string } | null>(null);
 
   const topPad = Platform.OS === "web" ? WEB_HEADER_OFFSET + insets.top : insets.top;
   const hPad = Math.max(16, Math.round(screenW * 0.05));
 
-  useEffect(() => {
-    if (!cityArea && Platform.OS !== "web") {
-      void autoFetchLocation();
-    }
-  }, []);
-
-  const autoFetchLocation = async () => {
-    setFetchingLoc(true);
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status === "granted") {
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        const area = await getCityArea(loc.coords.latitude, loc.coords.longitude);
-        if (area) setCityArea(area);
-      }
-    } catch {}
-    setFetchingLoc(false);
-  };
 
   const handleCreate = async () => {
     if (!name.trim()) {
@@ -193,26 +173,12 @@ export default function CreateCommunityScreen() {
             </View>
           </FormField>
 
-          <FormField label="CITY / AREA" hint="Auto-detected · Optional edit" colors={colors}>
-            <View style={styles.locationRow}>
-              <TextInput
-                style={[styles.inputFlex, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.card }]}
-                placeholder="e.g. Pune, Maharashtra"
-                placeholderTextColor={colors.mutedForeground}
-                value={cityArea}
-                onChangeText={setCityArea}
-                returnKeyType="done"
-                maxLength={60}
-              />
-              <TouchableOpacity
-                style={[styles.gpsBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
-                onPress={autoFetchLocation}
-                disabled={fetchingLoc}
-              >
-                <MaterialIcons name="my-location" size={18} color={fetchingLoc ? colors.mutedForeground : colors.primary} />
-              </TouchableOpacity>
-            </View>
-          </FormField>
+          <AutoLocationInput
+            value={cityArea}
+            onChange={setCityArea}
+            label="CITY / AREA"
+            placeholder="e.g. Pune, Maharashtra"
+          />
 
           <View style={[styles.privacyNote, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <MaterialIcons name="lock" size={15} color={colors.mutedForeground} />

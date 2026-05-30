@@ -1,6 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
-import * as Location from "expo-location";
 import { router } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useState } from "react";
@@ -33,7 +32,7 @@ import {
   USER_TYPES,
   type UserType,
 } from "@/services/profileService";
-import { getCityArea } from "@/services/locationService";
+import AutoLocationInput from "@/components/AutoLocationInput";
 
 export const SETUP_DONE_KEY = "@resq_profile_setup_done";
 
@@ -51,26 +50,8 @@ export default function ProfileSetupScreen() {
   const [userType, setUserType] = useState<UserType>("Volunteer");
   const [profilePicUri, setProfilePicUri] = useState<string | null>(null);
   const [locationText, setLocationText] = useState("");
-  const [fetchingLoc, setFetchingLoc] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showPhotoModal, setShowPhotoModal] = useState(false);
-
-  useEffect(() => {
-    void autoFetchLocation();
-  }, []);
-
-  const autoFetchLocation = async () => {
-    setFetchingLoc(true);
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status === "granted") {
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        const area = await getCityArea(loc.coords.latitude, loc.coords.longitude);
-        if (area) setLocationText(area);
-      }
-    } catch {}
-    setFetchingLoc(false);
-  };
 
   const handlePhotoPress = useCallback(() => {
     if (Platform.OS === "ios") {
@@ -225,28 +206,10 @@ export default function ProfileSetupScreen() {
             </Text>
           </View>
 
-          <View style={styles.section}>
-            <View style={styles.labelRow}>
-              <Text style={[styles.label, { color: colors.mutedForeground }]}>YOUR AREA</Text>
-              <TouchableOpacity
-                style={[styles.gpsBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
-                onPress={autoFetchLocation}
-                disabled={fetchingLoc}
-              >
-                <MaterialIcons name="my-location" size={12} color={colors.primary} />
-                <Text style={[styles.gpsBtnText, { color: colors.primary }]}>{fetchingLoc ? "Fetching…" : "Auto-detect"}</Text>
-              </TouchableOpacity>
-            </View>
-            <TextInput
-              style={[styles.input, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.card }]}
-              placeholder="e.g. Sector 18, Noida"
-              placeholderTextColor={colors.mutedForeground}
-              value={locationText}
-              onChangeText={setLocationText}
-              maxLength={80}
-              returnKeyType="done"
-            />
-          </View>
+          <AutoLocationInput
+            value={locationText}
+            onChange={setLocationText}
+          />
 
           <TouchableOpacity
             style={[styles.continueBtn, { backgroundColor: canContinue ? colors.primary : colors.card, borderColor: canContinue ? colors.primary : colors.border }]}

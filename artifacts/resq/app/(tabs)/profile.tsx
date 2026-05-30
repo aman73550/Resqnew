@@ -32,10 +32,7 @@ import {
   USER_TYPES,
   type UserType,
 } from "@/services/profileService";
-import {
-  getCityArea,
-  getBalancedLocation,
-} from "@/services/locationService";
+import AutoLocationInput from "@/components/AutoLocationInput";
 
 const TAB_BAR_HEIGHT_WEB = 84;
 
@@ -95,7 +92,6 @@ export default function ProfileScreen() {
   const [profilePicUri, setProfilePicUri] = useState<string | null>(userProfile.profilePicUri);
   const [locationText, setLocationText] = useState(userProfile.locationText);
   const [saving, setSaving] = useState(false);
-  const [fetchingLoc, setFetchingLoc] = useState(false);
   const [saved, setSaved] = useState(false);
   const [showPhotoModal, setShowPhotoModal] = useState(false);
 
@@ -129,17 +125,6 @@ export default function ProfileScreen() {
     saveTimeout.current = setTimeout(() => setSaved(false), 2500);
   }, [fullName, mobileNumber, mobileVisible, userType, profilePicUri, locationText, refreshProfile]);
 
-  const handleFetchLocation = useCallback(async () => {
-    setFetchingLoc(true);
-    const loc = await getBalancedLocation();
-    if (loc) {
-      const area = await getCityArea(loc.lat, loc.lng);
-      setLocationText(area || `${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}`);
-    } else {
-      Alert.alert("Location unavailable", "Could not fetch GPS. Please enter your area manually.");
-    }
-    setFetchingLoc(false);
-  }, []);
 
   const handlePhotoPress = useCallback(() => {
     if (Platform.OS === "ios") {
@@ -346,34 +331,10 @@ export default function ProfileScreen() {
             </View>
           </View>
 
-          <View style={styles.section}>
-            <View style={styles.sectionLabelRow}>
-              <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>YOUR AREA</Text>
-              <TouchableOpacity
-                style={[styles.gpsBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
-                onPress={handleFetchLocation}
-                disabled={fetchingLoc}
-              >
-                <MaterialIcons name="my-location" size={13} color={colors.primary} />
-                <Text style={[styles.gpsBtnText, { color: colors.primary }]}>
-                  {fetchingLoc ? "Fetching..." : "Auto-detect"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-            <TextInput
-              style={[styles.input, {
-                color: colors.foreground,
-                borderColor: colors.border,
-                backgroundColor: colors.card,
-              }]}
-              placeholder="e.g. Sector 18, Noida, UP"
-              placeholderTextColor={colors.mutedForeground}
-              value={locationText}
-              onChangeText={setLocationText}
-              maxLength={80}
-              returnKeyType="done"
-            />
-          </View>
+          <AutoLocationInput
+            value={locationText}
+            onChange={setLocationText}
+          />
 
           <View style={[styles.historyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <TouchableOpacity
