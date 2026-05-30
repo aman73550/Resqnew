@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import type { NearbyEmergency } from "@/services/volunteerService";
 import { getApprovedCommunityIds } from "@/services/communityService";
 import { getProfile, type UserProfile } from "@/services/profileService";
+import type { Language } from "@/i18n/translations";
 
 export interface EmergencyEvent {
   id: string;
@@ -29,12 +30,15 @@ interface AppContextType {
   refreshCommunityIds: () => Promise<void>;
   userProfile: UserProfile;
   refreshProfile: () => Promise<void>;
+  language: Language;
+  setLanguage: (lang: Language) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 const HISTORY_KEY = "@resq_emergency_history";
 const VOLUNTEER_KEY = "@resq_volunteer_active";
+const LANGUAGE_KEY = "@resq_language";
 
 const DEFAULT_PROFILE: UserProfile = {
   fullName: "",
@@ -55,6 +59,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [pendingAlert, setPendingAlert] = useState<NearbyEmergency | null>(null);
   const [userCommunityIds, setUserCommunityIdsState] = useState<string[]>([]);
   const [userProfile, setUserProfileState] = useState<UserProfile>(DEFAULT_PROFILE);
+  const [language, setLanguageState] = useState<Language>("hi");
 
   useEffect(() => {
     void loadData();
@@ -62,16 +67,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const loadData = async () => {
     try {
-      const [historyStr, volunteerStr, communityIds, profile] = await Promise.all([
+      const [historyStr, volunteerStr, communityIds, profile, langStr] = await Promise.all([
         AsyncStorage.getItem(HISTORY_KEY),
         AsyncStorage.getItem(VOLUNTEER_KEY),
         getApprovedCommunityIds(),
         getProfile(),
+        AsyncStorage.getItem(LANGUAGE_KEY),
       ]);
       if (historyStr) setEmergencyHistoryState(JSON.parse(historyStr) as EmergencyEvent[]);
       if (volunteerStr) setIsVolunteerActiveState(JSON.parse(volunteerStr) as boolean);
       setUserCommunityIdsState(communityIds);
       setUserProfileState(profile);
+      if (langStr === "en" || langStr === "hi") setLanguageState(langStr);
     } catch {}
   };
 
@@ -107,6 +114,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setUserProfileState(profile);
   }, []);
 
+  const setLanguage = useCallback(async (lang: Language) => {
+    setLanguageState(lang);
+    try {
+      await AsyncStorage.setItem(LANGUAGE_KEY, lang);
+    } catch {}
+  }, []);
+
   return (
     <AppContext.Provider
       value={{
@@ -122,6 +136,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         refreshCommunityIds,
         userProfile,
         refreshProfile,
+        language,
+        setLanguage,
       }}
     >
       {children}

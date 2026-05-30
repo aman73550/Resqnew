@@ -65,6 +65,7 @@ import {
 } from "@/services/volunteerService";
 import { USER_TYPE_COLORS, USER_TYPE_ICONS } from "@/services/profileService";
 import { SETUP_DONE_KEY } from "@/app/profile-setup";
+import { T, type Translations } from "@/i18n/translations";
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -145,7 +146,9 @@ export default function EmergencyScreen() {
     refreshHistory, userProfile, userCommunityIds,
     isVolunteerActive, setVolunteerActive,
     pendingAlert, setPendingAlert,
+    language,
   } = useApp();
+  const t = T[language];
 
   const svgSize = useMemo(
     () => Math.min(Math.round(screenW * 0.78), Math.round(screenH * 0.42), 340),
@@ -530,15 +533,15 @@ export default function EmergencyScreen() {
       <Modal visible={showMenu} transparent animationType="fade" onRequestClose={() => setShowMenu(false)}>
         <Pressable style={styles.menuOverlay} onPress={() => setShowMenu(false)}>
           <View style={[styles.menuDropdown, { backgroundColor: colors.card, borderColor: colors.border, top: topPad + 56 }]}>
-            <MenuItem icon="person" label="Profile" onPress={() => { setShowMenu(false); router.push("/(tabs)/profile"); }} colors={colors} />
+            <MenuItem icon="person" label={t.profile} onPress={() => { setShowMenu(false); router.push("/(tabs)/profile"); }} colors={colors} />
             <MenuDivider colors={colors} />
             <View style={styles.menuVolRow}>
               <View style={styles.menuVolLeft}>
                 <Feather name="shield" size={17} color={isVolunteerActive ? "#22C55E" : colors.mutedForeground} />
                 <View>
-                  <Text style={[styles.menuItemText, { color: colors.foreground }]}>Volunteer Mode</Text>
+                  <Text style={[styles.menuItemText, { color: colors.foreground }]}>{t.volunteerMode}</Text>
                   <Text style={[styles.menuItemSub, { color: isVolunteerActive ? "#22C55E" : colors.mutedForeground }]}>
-                    {isVolunteerActive ? "Active — receiving alerts" : "Off"}
+                    {isVolunteerActive ? t.volunteerActive : t.volunteerOff}
                   </Text>
                 </View>
               </View>
@@ -551,10 +554,10 @@ export default function EmergencyScreen() {
               />
             </View>
             <MenuDivider colors={colors} />
-            <MenuItem icon="groups" label="My Communities" onPress={() => { setShowMenu(false); router.push("/communities"); }} colors={colors} />
-            <MenuItem icon="history" label="Emergency History" onPress={() => { setShowMenu(false); router.push("/emergency-history"); }} colors={colors} />
-            <MenuItem icon="volunteer-activism" label="Donation" onPress={() => { setShowMenu(false); router.push("/donate"); }} colors={colors} />
-            <MenuItem icon="settings" label="Settings" onPress={() => setShowMenu(false)} colors={colors} />
+            <MenuItem icon="groups" label={t.myCommunities} onPress={() => { setShowMenu(false); router.push("/communities"); }} colors={colors} />
+            <MenuItem icon="history" label={t.emergencyHistory} onPress={() => { setShowMenu(false); router.push("/emergency-history"); }} colors={colors} />
+            <MenuItem icon="volunteer-activism" label={t.donation} onPress={() => { setShowMenu(false); router.push("/donate"); }} colors={colors} />
+            <MenuItem icon="settings" label={t.settings} onPress={() => { setShowMenu(false); router.push("/settings"); }} colors={colors} />
           </View>
         </Pressable>
       </Modal>
@@ -582,6 +585,7 @@ export default function EmergencyScreen() {
           }}
           onDismiss={() => setPendingAlert(null)}
           colors={colors}
+          t={t}
         />
       )}
 
@@ -597,10 +601,10 @@ export default function EmergencyScreen() {
             <View style={[styles.statusCard, { backgroundColor: "#0D0000", borderColor: colors.primary }]}>
               <View style={styles.statusRow}>
                 <MaterialIcons name="send" size={15} color={colors.primary} />
-                <Text style={[styles.statusTitle, { color: colors.primary }]}>Emergency alert sent</Text>
+                <Text style={[styles.statusTitle, { color: colors.primary }]}>{t.emergencyAlertSent}</Text>
               </View>
               <Text style={[styles.statusSub, { color: colors.mutedForeground }]}>
-                Nearby volunteers notified
+                {t.nearbyVolunteersNotified}
               </Text>
               <View style={styles.locRow}>
                 <MaterialIcons name="location-on" size={12} color={colors.mutedForeground} />
@@ -635,21 +639,22 @@ export default function EmergencyScreen() {
               }}
               sending={communityAlertSending}
               colors={colors}
+              t={t}
             />
           )}
 
           {sosState === "triggered" && cancelTimeLeft <= 0 && communityAlertSent && (
             <View style={[styles.sentBadge, { backgroundColor: "#052e16", borderColor: "#22C55E" }]}>
               <MaterialIcons name="check-circle" size={14} color="#22C55E" />
-              <Text style={styles.sentBadgeText}>Community members notified</Text>
+              <Text style={styles.sentBadgeText}>{t.communityMembersNotified}</Text>
             </View>
           )}
 
           {gpsError && (
-            <InfoChip icon="location-off" text={gpsError} color="#F59E0B" bg="#1A0A00" />
+            <InfoChip icon="location-off" text={t.gpsUnavailable} color="#F59E0B" bg="#1A0A00" />
           )}
           {networkWarning && (
-            <InfoChip icon="wifi-off" text="No internet. Alert saved locally — will sync when online." color="#3B82F6" bg="#0A1020" />
+            <InfoChip icon="wifi-off" text={t.noInternet} color="#3B82F6" bg="#0A1020" />
           )}
           {sosState === "blocked" && blockMessage && (
             <InfoChip icon="block" text={blockMessage} color={colors.mutedForeground} bg={colors.card} />
@@ -696,11 +701,11 @@ export default function EmergencyScreen() {
               style={[styles.sosText, { fontSize: sosTextSize, color: isDisabled ? colors.mutedForeground : "#FFFFFF" }]}
               maxFontSizeMultiplier={1}
             >
-              {sosState === "triggered" ? "SENT" : sosState === "holding" ? "HOLD" : "SOS"}
+              {sosState === "triggered" ? t.sosStateTriggered : sosState === "holding" ? t.sosStateHolding : t.sosStateIdle}
             </Text>
             {sosState === "idle" && !isCooldown && (
               <Text style={[styles.holdHint, { color: colors.mutedForeground, fontSize: Math.round(svgSize * 0.052) }]} maxFontSizeMultiplier={1}>
-                Hold to trigger
+                {t.sosHold}
               </Text>
             )}
             {isCooldown && cooldownRemaining > 0 && (
@@ -714,12 +719,12 @@ export default function EmergencyScreen() {
 
         {sosState === "triggered" && cancelTimeLeft > 0 && (
           <TouchableOpacity style={[styles.cancelBtn, { borderColor: colors.border, backgroundColor: colors.card }]} onPress={handleCancel}>
-            <Text style={[styles.cancelBtnText, { color: colors.foreground }]}>Cancel ({cancelTimeLeft}s)</Text>
+            <Text style={[styles.cancelBtnText, { color: colors.foreground }]}>{t.cancel(cancelTimeLeft)}</Text>
           </TouchableOpacity>
         )}
         {sosState === "triggered" && cancelTimeLeft <= 0 && (
           <TouchableOpacity style={[styles.cancelBtn, { borderColor: colors.border, backgroundColor: colors.card }]} onPress={handleReset}>
-            <Text style={[styles.cancelBtnText, { color: colors.mutedForeground }]}>Done</Text>
+            <Text style={[styles.cancelBtnText, { color: colors.mutedForeground }]}>{t.done}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -728,18 +733,18 @@ export default function EmergencyScreen() {
       <View style={[styles.bottomHints, { paddingBottom: Math.max(bottomNavH + 10, 20) }]}>
         {sosState === "idle" && !isCooldown && !blockMessage && (
           <Text style={[styles.hintText, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.2}>
-            Dabaaye rakho {HOLD_DURATION / 1000}s — alert bheja jayega
+            {t.holdHint(HOLD_DURATION / 1000)}
           </Text>
         )}
         {isCooldown && (
           <Text style={[styles.hintText, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.2}>
-            Thoda ruko — agli alert bhejne se pehle wait karein
+            {t.cooldownHint}
           </Text>
         )}
         <View style={[styles.sweetWarn, { borderColor: colors.border, backgroundColor: colors.card }]}>
           <Text style={styles.sweetIcon}>🙏</Text>
           <Text style={[styles.sweetText, { color: colors.mutedForeground }]} maxFontSizeMultiplier={1.1}>
-            Sirf sacchi emergency mein use karein.{"\n"}Mazak ya test ke liye dabaana galat hai — isse kisi ki madad ruk sakti hai.
+            {t.sweetWarn}
           </Text>
         </View>
       </View>
@@ -750,12 +755,13 @@ export default function EmergencyScreen() {
 // ── Alert Banner ──────────────────────────────────────────────────────────────
 
 function AlertBanner({
-  alert, onView, onDismiss, colors,
+  alert, onView, onDismiss, colors, t,
 }: {
   alert: NearbyEmergency;
   onView: () => void;
   onDismiss: () => void;
   colors: ReturnType<typeof useColors>;
+  t: Translations;
 }) {
   const isCommunity = alert.isCommunityAlert;
   const themeColor = isCommunity ? "#3B82F6" : "#FF2D2D";
@@ -766,17 +772,17 @@ function AlertBanner({
         <MaterialIcons name={isCommunity ? "groups" : "warning"} size={16} color={themeColor} />
         <View style={styles.alertText}>
           <Text style={[styles.alertTitle, { color: themeColor }]} maxFontSizeMultiplier={1.1}>
-            {isCommunity ? "Community Alert" : "Emergency Nearby"}
+            {isCommunity ? t.communityAlert : t.emergencyNearby}
           </Text>
           <Text style={[styles.alertSub, { color: colors.mutedForeground }]} numberOfLines={1} maxFontSizeMultiplier={1.1}>
-            {alert.reporterName ? `${alert.reporterName} may need help` : "Someone may need help"}
+            {t.mightNeedHelp(alert.reporterName)}
             {alert.communityName ? ` · ${alert.communityName}` : ""}
           </Text>
         </View>
       </View>
       <View style={styles.alertActions}>
         <TouchableOpacity style={[styles.viewBtn, { backgroundColor: themeColor }]} onPress={onView}>
-          <Text style={styles.viewBtnText}>View</Text>
+          <Text style={styles.viewBtnText}>{t.view}</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={onDismiss} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
           <MaterialIcons name="close" size={18} color={colors.mutedForeground} />
@@ -832,7 +838,7 @@ function VoiceVerifySheet({
 // ── Community Section ─────────────────────────────────────────────────────────
 
 function CommunitySection({
-  communities, selectedIds, onToggle, onSend, sending, colors,
+  communities, selectedIds, onToggle, onSend, sending, colors, t,
 }: {
   communities: UserCommunity[];
   selectedIds: Set<string>;
@@ -840,12 +846,13 @@ function CommunitySection({
   onSend: () => void;
   sending: boolean;
   colors: ReturnType<typeof useColors>;
+  t: Translations;
 }) {
   return (
     <View style={[styles.commCard, { backgroundColor: "#0A0F1A", borderColor: "#3B82F6" }]}>
       <View style={styles.commHeader}>
         <MaterialIcons name="groups" size={15} color="#3B82F6" />
-        <Text style={styles.commHeaderText}>Notify communities</Text>
+        <Text style={styles.commHeaderText}>{t.notifyCommunities}</Text>
       </View>
       {communities.map((uc) => {
         const id = uc.community.communityId;
@@ -870,7 +877,7 @@ function CommunitySection({
       >
         <MaterialIcons name="send" size={14} color={selectedIds.size > 0 ? "#fff" : colors.mutedForeground} />
         <Text style={[styles.commSendText, { color: selectedIds.size > 0 ? "#fff" : colors.mutedForeground }]} maxFontSizeMultiplier={1.1}>
-          {sending ? "Sending…" : `Send to ${selectedIds.size} Communit${selectedIds.size !== 1 ? "ies" : "y"}`}
+          {sending ? t.sending : t.sendTo(selectedIds.size)}
         </Text>
       </TouchableOpacity>
     </View>
